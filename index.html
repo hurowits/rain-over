@@ -93,14 +93,15 @@ dt{color:var(--soft);font-size:15px}
 dd{margin:2px 0 0;font-size:24px;font-weight:700;line-height:1.2;text-wrap:balance}
 dd small{display:block;margin-top:4px;font-size:16px;font-weight:400;line-height:1.4;color:var(--soft)}
 #gust{margin:6px 0 0;font-size:18px}
-.wind{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;list-style:none;margin:14px 0 0;padding:0;font-size:13px;font-weight:500;text-align:center;font-variant-numeric:tabular-nums}
-.wind li{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px}
-.wind b{font-size:16px}
-.wind i{width:100%;border-radius:3px 3px 0 0;background:var(--soft);opacity:.45}
-.wind .top1 i{background:var(--ink);opacity:1}
-.wind svg{width:16px;height:16px}
-.wind span{color:var(--soft);white-space:nowrap}
-@media (max-width:360px){.wind span{font-size:11px}}
+#moon svg{float:right;width:56px;height:56px;margin-left:12px}
+.strip{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;list-style:none;margin:14px 0 0;padding:0;font-size:13px;font-weight:500;text-align:center;font-variant-numeric:tabular-nums}
+.strip li{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px}
+.strip b{font-size:16px}
+.strip i{width:100%;border-radius:3px 3px 0 0;background:var(--soft);opacity:.45}
+.strip .top1 i{background:var(--ink);opacity:1}
+.strip svg{width:16px;height:16px}
+.strip span{color:var(--soft);white-space:nowrap}
+@media (max-width:360px){.strip span{font-size:11px}}
 footer{padding-block:16px calc(28px + env(safe-area-inset-bottom));border-top:1px solid var(--line);font-size:14px;color:var(--soft)}
 footer p{margin:0 0 10px}
 footer a{color:inherit;display:inline-block;padding-block:4px}
@@ -108,9 +109,13 @@ footer a{color:inherit;display:inline-block;padding-block:4px}
 <main class="wrap">
   <dl id="more" hidden>
     <div id="nextRow"><dt>Next shower</dt><dd id="next"></dd></div>
+    <div id="wearRow" hidden><dt>What to wear</dt><dd id="wear"></dd></div>
     <div id="spellRow"><dt>Rainy spell over</dt><dd id="spell"></dd></div>
     <div id="snowRow" hidden><dt>Next snow</dt><dd id="snow"></dd></div>
+    <div id="cloudRow" hidden><dt>Clouds, next 24 hours</dt><dd id="cloud"></dd></div>
     <div id="windRow" hidden><dt>Wind, next 24 hours</dt><dd id="wind"></dd></div>
+    <div><dt>Sunrise and sunset</dt><dd id="sun"></dd></div>
+    <div><dt>Moon</dt><dd id="moon"></dd></div>
   </dl>
 </main>
 <footer><div class="wrap">
@@ -375,26 +380,28 @@ async function json(url, more) {                    // give up after 8 seconds
 }
 async function loadHours() {                        // hourly forecast; each value covers the hour before t
   const r = n => Math.round(n * 100) / 100, lat = r(S.pos.lat), lon = r(S.pos.lon), place = lat + ',' + lon;
-  if (S.hoursFor !== place) { S.hours = S.wind = null; S.hoursFor = place; }
+  if (S.hoursFor !== place) { S.hours = S.air = null; S.hoursFor = place; }
   const meteo = async () => {
-    const h = (await json(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=precipitation,precipitation_probability,temperature_2m,snowfall,wind_speed_10m,wind_gusts_10m,wind_direction_10m&forecast_days=6&timeformat=unixtime`)).hourly;
+    const h = (await json(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=precipitation,precipitation_probability,temperature_2m,snowfall,cloud_cover,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m&forecast_days=6&timeformat=unixtime`)).hourly;
     return { hours: h.time.map((t, i) => ({ t, mm: +h.precipitation[i] || 0, chance: +h.precipitation_probability[i] || 0, temp: h.temperature_2m?.[i] ?? 15, snow: +h.snowfall?.[i] || 0 })),
-      wind: h.time.map((t, i) => ({ t, v: h.wind_speed_10m[i], from: h.wind_direction_10m[i], gust: h.wind_gusts_10m[i] })) };
+      air: h.time.map((t, i) => ({ t, temp: h.temperature_2m[i], rh: h.relative_humidity_2m[i], cloud: h.cloud_cover[i], v: h.wind_speed_10m[i], from: h.wind_direction_10m[i], gust: h.wind_gusts_10m[i] })) };
   };
   const norway = async () => {                      // hourly for about 2 days, then in 6-hour steps
-    const out = [], wind = [];
+    const out = [], air = [];
     for (const { time, data } of (await json(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`)).properties.timeseries) {
       const t = Date.parse(time) / 1000, temp = data.instant.details.air_temperature, one = data.next_1_hours?.details.precipitation_amount, six = data.next_6_hours?.details.precipitation_amount;
-      wind.push({ t, v: data.instant.details.wind_speed * 3.6, from: data.instant.details.wind_from_direction });
+      const d = data.instant.details;
+      air.push({ t, temp, rh: d.relative_humidity, cloud: d.cloud_area_fraction, v: d.wind_speed * 3.6, from: d.wind_from_direction });
       const flakes = n => /snow/.test(data[n]?.summary?.symbol_code) ? .7 : 0;   // 1 mm of water makes about 0.7 cm of snow
       if (one !== undefined) out.push({ t: t + 3600, mm: one, chance: 60, temp, snow: one * flakes('next_1_hours') });
       else if (six !== undefined) for (let i = 1; i < 7; i++) out.push({ t: t + i * 3600, mm: six >= .5 ? Math.max(.2, six / 6) : 0, chance: 60, temp, snow: six / 6 * flakes('next_6_hours') });
     }
     if (!out.length) throw new Error('empty');
-    return { hours: out, wind };
+    return { hours: out, air };
   };
-  const got = await meteo().catch(norway);
-  if (S.hoursFor === place) { S.hours = got.hours; S.wind = got.wind.filter(w => Number.isFinite(w.v) && Number.isFinite(w.from)); }
+  const main = meteo(), late = new Promise(ok => setTimeout(ok, 2500));        // no answer in 2.5 seconds: ask the backup too
+  const got = await Promise.race([main, late]).catch(() => null) || await Promise.any([main, norway()]);
+  if (S.hoursFor === place) { S.hours = got.hours; S.air = got.air.filter(w => Number.isFinite(w.v) && Number.isFinite(w.from)); }
 }
 
 /* ---------- words ---------- */
@@ -402,7 +409,7 @@ const about = t => { const lead = (t - nowS()) / 60, q = lead > 40 ? 300 : 60; r
 const inMin = t => { const m = Math.max(1, Math.round((t - nowS()) / 60)); return m < 2 ? 'about a minute' : m < 90 ? `about ${m < 20 ? m : Math.round(m / 5) * 5} minutes` : `about ${Math.round(m / 30) / 2} hours`; };
 const between = q => { const s = Math.max(3, q.slack) * 60, lo = Math.max(nowS(), q.t - s); return `${clock(lo)} and ${clock(q.t + s)}`; };
 const dayTime = t => { const d = new Date(t * 1000), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
-  return `${days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : d.toLocaleDateString([], { weekday: 'long' })}, about ${clock(t)}`; };
+  return `${days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : d.toLocaleDateString('en', { weekday: 'long' })}, about ${clock(t)}`; };
 const later = t => t - nowS() < 12 * 3600 ? `around ${clock(t)}` : dayTime(t).replace(/^To/, 'to');
 const MILES = /^(America\/(New_York|Detroit|Chicago|Menominee|Indiana|Kentucky|North_Dakota|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau)|Pacific\/Honolulu|Europe\/London)/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
 const INCH = MILES && !/^Europe/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -414,26 +421,86 @@ const sky = s => { root.dataset.sky = s; document.querySelector('meta[name=theme
 function say(head, sub) { $('head').textContent = head; $('sub').textContent = sub; }
 function put(id, big, small) { const e = $(id); e.textContent = big; if (small) { const s = document.createElement('small'); s.textContent = small; e.append(s); } }
 
-function windAt(t) {                                // speed and direction between the two nearest forecast times
-  const w = S.wind || [], i = w.findIndex(q => q.t > t); if (i < 1) return null;
+function airAt(t) {                                // the weather at any moment, between the two nearest forecast times
+  const w = S.air || [], i = w.findIndex(q => q.t > t); if (i < 1) return null;
   const a = w[i - 1], b = w[i], f = (t - a.t) / (b.t - a.t), r = Math.PI / 180, mix = g => (1 - f) * g(a.from * r) + f * g(b.from * r);
-  return { t, v: a.v + f * (b.v - a.v), from: (Math.atan2(mix(Math.sin), mix(Math.cos)) / r + 360) % 360, gust: b.gust };   // a gust value covers the hour before its time
+  const at = k => a[k] + f * (b[k] - a[k]);
+  return { t, v: at('v'), temp: at('temp'), rh: at('rh'), cloud: at('cloud'), from: (Math.atan2(mix(Math.sin), mix(Math.cos)) / r + 360) % 360, gust: b.gust };   // a gust value covers the hour before its time
 }
 function wind() {
-  const now = nowS(), w = windAt(now), u = v => Math.round(MILES ? v / 1.609 : v), unit = MILES ? 'mph' : 'km/h';
+  const now = nowS(), w = airAt(now), u = v => Math.round(MILES ? v / 1.609 : v), unit = MILES ? 'mph' : 'km/h';
   $('gust').hidden = $('windRow').hidden = !w; if (!w) return;
   $('gust').textContent = u(w.v) < 2 ? 'Almost no wind now.' : `Wind now ${u(w.v)} ${unit} from the ${compass(w.from)}${w.gust > w.v + 5 ? `, gusts up to ${u(w.gust)}` : ''}.`;
-  const hour = Math.ceil(now / 3600) * 3600, day = Array.from({ length: 24 }, (_, i) => windAt(hour + i * 3600)).filter(Boolean);
+  const hour = Math.ceil(now / 3600) * 3600, day = Array.from({ length: 24 }, (_, i) => airAt(hour + i * 3600)).filter(Boolean);
   if (day.length < 24) { $('windRow').hidden = true; return; }
   const hi = day.reduce((a, b) => b.v > a.v ? b : a), lo = day.reduce((a, b) => b.v < a.v ? b : a);
   put('wind', hi.v > w.v * 1.2 && hi.v > w.v + 4 ? `Up to ${u(hi.v)} ${unit} ${later(hi.t)}` : lo.v < w.v * .75 && lo.v < w.v - 4 ? `Easing to ${u(lo.v)} ${unit} ${later(lo.t)}` : u(hi.v) < 4 ? 'Staying calm' : `Staying around ${u(w.v)} ${unit}`, 'Near the ground, from the hourly forecast.');
-  const cols = [w, ...[1, 2, 3, 4, 5, 6, 7].map(i => windAt(hour + (i * 3 - 1) * 3600))], top = Math.max(...cols.map(c => c.v)), list = document.createElement('ol'); list.className = 'wind';
-  for (const c of cols) {
-    const li = document.createElement('li'), name = new Date(c.t * 1000).toLocaleTimeString([], { hour: 'numeric' }); if (c.v === top) li.className = 'top1';
-    li.innerHTML = `<b>${u(c.v)}</b><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${unit} from the ${compass(c.from)}"><path transform="rotate(${Math.round(c.from)} 8 8)" d="M8 2v12M4 10l4 4 4-4"/></svg><i style="height:${Math.max(3, Math.round(c.v / Math.max(40, top) * 48))}px"></i><span></span>`;
-    li.lastChild.textContent = c === w ? 'Now' : isNaN(name) ? name : name + ':00'; list.append(li);
-  }
-  $('wind').append(list);
+  strip('wind', a => a.v, u, 40, a => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${unit} from the ${compass(a.from)}"><path transform="rotate(${Math.round(a.from)} 8 8)" d="M8 2v12M4 10l4 4 4-4"/></svg>`);
+}
+function strip(id, get, text, full, icon) {         // small bars: now, then every 3 hours
+  const now = nowS(), hour = Math.ceil(now / 3600) * 3600, cols = [now, ...[2, 5, 8, 11, 14, 17, 20].map(h => hour + h * 3600)].map(airAt), top = Math.max(...cols.map(get)), list = document.createElement('ol'); list.className = 'strip';
+  cols.forEach((c, i) => {
+    const li = document.createElement('li'), name = new Date(c.t * 1000).toLocaleTimeString([], { hour: 'numeric' }); if (icon && i === cols.findIndex(q => get(q) === top)) li.className = 'top1';
+    li.innerHTML = `<b>${text(get(c))}</b>${icon ? icon(c) : ''}<i style="height:${Math.max(3, Math.round(get(c) / Math.max(full, top) * 48))}px"></i><span></span>`;
+    li.lastChild.textContent = !i ? 'Now' : isNaN(name) ? name : name + ':00'; list.append(li);
+  });
+  $(id).append(list);
+}
+function clouds() {
+  const now = nowS(), w = airAt(now), hour = Math.ceil(now / 3600) * 3600, day = Array.from({ length: 24 }, (_, i) => airAt(hour + i * 3600)).filter(a => a && Number.isFinite(a.cloud));
+  $('cloudRow').hidden = !w || !Number.isFinite(w.cloud) || day.length < 24; if ($('cloudRow').hidden) return;
+  const c = w.cloud, word = c < 15 ? 'Clear sky' : c < 40 ? 'Mostly clear' : c < 70 ? 'Partly cloudy' : c < 90 ? 'Mostly cloudy' : 'Overcast';
+  const kind = a => a.cloud < 40 ? 0 : a.cloud < 70 ? 1 : 2, k = kind(w), i = day.findIndex((a, j) => j < 23 && kind(a) !== k && kind(day[j + 1]) !== k), to = i < 0 ? k : kind(day[i]);
+  put('cloud', `${word}, ${i < 0 ? 'little change' : `${to === 0 ? 'clearing' : to === 2 ? 'clouding over' : k === 2 ? 'breaking up' : 'some clouds'} ${later(day[i].t)}`}`, 'Percent of the sky covered, from the hourly forecast.');
+  strip('cloud', a => a.cloud, Math.round, 100);
+}
+const LAYERS = [                                    // lowest feels-like temperature, what to wear when dry, when wet
+  [26, 'Light, short-sleeved clothes', 'Light clothes and a thin raincoat'],
+  [20, 'T-shirt', 'T-shirt and a thin raincoat'],
+  [15, 'Long sleeves', 'Long sleeves and a raincoat'],
+  [9, 'Sweater and a light jacket', 'Sweater and a raincoat'],
+  [3, 'Warm jacket', 'Warm waterproof jacket'],
+  [-5, 'Winter coat, hat and gloves', 'Waterproof winter coat, hat and gloves'],
+  [-999, 'Heavy coat, thermals, hat and gloves', 'Heavy waterproof coat, thermals, hat and gloves']];
+const feels = a => a.temp + .33 * a.rh / 100 * 6.105 * Math.exp(17.27 * a.temp / (237.7 + a.temp)) - .7 * a.v / 3.6 - 4;   // Steadman's apparent temperature, in the shade
+const RAD = Math.PI / 180, sin = x => Math.sin(x * RAD), cos = x => Math.cos(x * RAD), epoch = t => t / 86400 - 10957.5;   // sun and moon are worked out on the phone
+const sunLon = d => { const m = 357.5291 + .98560028 * d; return m + 1.9148 * sin(m) + .02 * sin(2 * m) + 282.9372; };
+function sunHeight(t) {                             // degrees above the horizon
+  const d = epoch(t), l = sunLon(d), dec = Math.asin(sin(23.4397) * sin(l)), ra = Math.atan2(sin(l) * cos(23.4397), cos(l)), h = (280.16 + 360.9856235 * d + S.pos.lon) * RAD - ra;
+  return Math.asin(sin(S.pos.lat) * Math.sin(dec) + cos(S.pos.lat) * Math.cos(dec) * Math.cos(h)) / RAD;
+}
+function moonAge(t) {                               // degrees the moon is ahead of the sun: 0 is new, 180 is full
+  const d = epoch(t), m = 134.963 + 13.064993 * d, e = 297.85 + 12.190749 * d;
+  const lon = 218.316 + 13.176396 * d + 6.289 * sin(m) + 1.274 * sin(2 * e - m) + .658 * sin(2 * e) + .214 * sin(2 * m) - .186 * sin(357.529 + .9856 * d) - .114 * sin(186.544 + 26.4587 * d);
+  return ((lon - sunLon(d)) % 360 + 360) % 360;
+}
+function cross(f, a, b) { const up = f(b) > 0; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (f(m) > 0 === up) b = m; else a = m; } return b; }
+function sun() {
+  const now = nowS(), turn = S.pos.lon / 360, noon = (Math.round(now / 86400 + turn - .5) + .5 - turn) * 86400, up = t => sunHeight(t) + .833, half = 43200;
+  if (up(noon) < 0) return put('sun', 'The sun doesn’t rise today', '');
+  if (up(noon - half) > 0 || up(noon + half) > 0) return put('sun', 'The sun doesn’t set today', '');
+  const at = (a, b) => Math.round(cross(up, a, b) / 60) * 60, rise = at(noon - half, noon), set = at(noon, noon + half), light = (set - rise) / 60;
+  put('sun', `${clock(rise)} and ${clock(set)}`, `${now < rise ? `Sunrise is in ${inMin(rise)}` : now < set ? `Sunset is in ${inMin(set)}` : `Next sunrise at ${clock(at(noon + half, noon + 2 * half))}`}. ${Math.floor(light / 60)} hours ${light % 60} minutes of daylight.`);
+}
+function moon() {
+  const now = nowS(), a = moonAge(now), near = x => Math.abs((a - x + 540) % 360 - 180) < 7;
+  const name = near(0) ? 'New moon' : near(90) ? 'First quarter' : near(180) ? 'Full moon' : near(270) ? 'Last quarter' : `${a < 180 ? 'Waxing' : 'Waning'} ${a < 90 || a > 270 ? 'crescent' : 'gibbous'}`;
+  const next = x => { const f = t => (moonAge(t) - x + 540) % 360 - 180; let i = 0; while (!(f(now + i * 86400) < 0 && f(now + (i + 1) * 86400) >= 0 && f(now + (i + 1) * 86400) < 90)) i++; return cross(f, now + i * 86400, now + (i + 1) * 86400); };
+  const date = t => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), soon = [['new moon', next(0)], ['full moon', next(180)]].sort((p, q) => p[1] - q[1]).map(p => `${p[0]} on ${date(p[1])}`).join(', ');
+  put('moon', `${name}, ${Math.round((1 - cos(a)) * 50)}% lit`, soon.replace(/^./, c => c.toUpperCase()) + '.');
+  const flip = (a < 180) === (S.pos.lat >= 0) ? 1 : -1;      // the lit side is on the right while it grows, in the north
+  $('moon').insertAdjacentHTML('afterbegin', `<svg viewBox="-11 -11 22 22" aria-hidden="true"><circle r="10.5" fill="#33475f"/><path transform="scale(${flip} 1)" fill="#ffe27a" d="M0-10A10 10 0 0 1 0 10A${Math.abs(cos(a) * 10).toFixed(2)} 10 0 0 ${a < 90 || a > 270 ? 0 : 1} 0-10z"/></svg>`);
+}
+function wear(r) {
+  const now = nowS(), six = [0, 1, 2, 3, 4, 5, 6].map(i => airAt(now + i * 3600)).filter(a => a && Number.isFinite(a.temp + a.rh));
+  $('wearRow').hidden = six.length < 7; if (six.length < 7) return;
+  const f = six.map(feels), lo = Math.min(...f), hi = Math.max(...f), soon = (S.hours || []).filter(h => h.t > now && h.t < now + 7 * 3600);
+  const wet = (r && (r.wet || (r.next && r.next.chance >= .35))) || soon.some(h => h.mm >= .2 || (h.mm >= .1 && h.chance >= 50)), snowy = soon.some(h => h.snow > .05);
+  const windy = six.some(a => a.v > 35 || a.gust > 50), sun = Math.max(...six.map(a => a.cloud < 50 ? sunHeight(a.t) : -90));
+  const deg = c => Math.round(INCH ? c * 1.8 + 32 : c), a = deg(lo), b = deg(hi);
+  put('wear', LAYERS.find(l => Math.round(lo) >= l[0])[wet ? 2 : 1], [`Feels like ${a === b ? a : `${a} to ${b}`}°${INCH ? 'F' : 'C'} over the next 6 hours.`,
+    snowy ? 'Wear waterproof boots.' : !wet ? '' : windy ? 'Too windy for an umbrella.' : 'Take an umbrella.',
+    sun > 45 ? 'Bring sunglasses and sunscreen.' : sun > 10 ? 'Bring sunglasses.' : '', hi - lo >= 8 ? 'Dress in layers.' : ''].filter(Boolean).join(' '));
 }
 function snow() {
   const now = nowS(), all = (S.hours || []).filter(h => h.t > now && h.t < now + 5 * 86400 && h.snow > .05), cm = all.reduce((n, h) => n + h.snow, 0);
@@ -443,7 +510,7 @@ function snow() {
 }
 function show() {
   if (!S.pos) return;
-  wind(); snow();
+  wind(); snow(); clouds(); sun(); moon();
   const now = nowS(), sp = S.hours && Core.spell(S.hours, now), cold = sp && sp.cold;
   const Rain = cold ? 'Snow' : 'Rain', raining = cold ? 'snowing' : 'raining', shower = cold ? 'snow shower' : 'shower';
   let radar = S.covered && !S.radarFail && S.frames.length > 0, list, r, edge = false;
@@ -487,6 +554,7 @@ function show() {
     if (sp.wetNow) say(sp.pause ? `${Rain} eases ${later(sp.pause)}` : `${Rain} for the coming days`, why);
     else say(sp.next ? `${sp.nextCold ? 'Snow' : 'Rain'} ${later(sp.next)}` : 'No rain for days', `${sp.next ? 'It should be dry until then. ' : ''}${why}`);
   }
+  wear(radar ? r : null);
   $('spellRow').hidden = !sp;
   if (sp) {
     if (sp.dry) put('spell', 'No rain in the next day', 'From the hourly forecast.');
