@@ -109,6 +109,7 @@ footer a{color:inherit;display:inline-block;padding-block:4px}
 <main class="wrap">
   <dl id="more" hidden>
     <div id="nextRow"><dt>Next shower</dt><dd id="next"></dd></div>
+    <div id="fallRow" hidden><dt id="fallName"></dt><dd id="fall"></dd></div>
     <div id="wearRow" hidden><dt>What to wear</dt><dd id="wear"></dd></div>
     <div id="spellRow"><dt>Rainy spell over</dt><dd id="spell"></dd></div>
     <div id="snowRow" hidden><dt>Next snow</dt><dd id="snow"></dd></div>
@@ -394,7 +395,7 @@ async function loadHours() {                        // hourly forecast; each val
       air.push({ t, temp, rh: d.relative_humidity, cloud: d.cloud_area_fraction, v: d.wind_speed * 3.6, from: d.wind_from_direction });
       const flakes = n => /snow/.test(data[n]?.summary?.symbol_code) ? .7 : 0;   // 1 mm of water makes about 0.7 cm of snow
       if (one !== undefined) out.push({ t: t + 3600, mm: one, chance: 60, temp, snow: one * flakes('next_1_hours') });
-      else if (six !== undefined) for (let i = 1; i < 7; i++) out.push({ t: t + i * 3600, mm: six >= .5 ? Math.max(.2, six / 6) : 0, chance: 60, temp, snow: six / 6 * flakes('next_6_hours') });
+      else if (six !== undefined) for (let i = 1; i < 7; i++) out.push({ t: t + i * 3600, mm: six / 6, chance: 60, temp, snow: six / 6 * flakes('next_6_hours') });
     }
     if (!out.length) throw new Error('empty');
     return { hours: out, air };
@@ -415,7 +416,12 @@ const MILES = /^(America\/(New_York|Detroit|Chicago|Menominee|Indiana|Kentucky|N
 const INCH = MILES && !/^Europe/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
 const far10 = km => MILES ? `${Math.max(5, Math.round(km / 1.609 / 5) * 5)} miles` : `${Math.max(10, Math.round(km / 10) * 10)} km`;
 const pace = kmh => MILES ? `${Math.round(kmh / 1.609 / 5) * 5} mph` : `${Math.round(kmh / 5) * 5} km/h`;
-const strength = mm => mm < 1 ? 'light' : mm < 5 ? 'moderate' : 'heavy';
+const strength = (mm, cold) => mm < (cold ? 1 : 2.5) ? 'light' : mm < (cold ? 5 : 10) ? 'moderate' : cold || mm < 50 ? 'heavy' : 'very heavy';   // common classes, mm of water an hour
+const feel = (mm, cold) => cold ? mm < 1 ? 'Scattered flakes, little will settle.' : mm < 5 ? 'Enough to settle steadily.' : 'It will pile up fast and be hard to see through.'
+  : mm < .5 ? 'Just a few drops.' : mm < 2.5 ? 'Enough to wet the pavement.' : mm < 10 ? 'Enough for puddles.' : mm < 50 ? 'You would be soaked within minutes.' : 'A cloudburst: streets can flood quickly.';
+const depth = mm => INCH ? mm < 2.54 ? 'less than 0.1 inch' : `about ${(mm / 25.4).toFixed(1)} inches` : mm < 1 ? 'less than 1 mm' : `about ${Math.round(mm)} mm`;
+const deep = cm => INCH ? cm < 2.54 ? 'less than 1 inch' : `about ${Math.round(cm / 2.54)} in` : cm < 1 ? 'less than 1 cm' : `about ${Math.round(cm)} cm`;
+const Cap = s => s.replace(/^./, c => c.toUpperCase());
 const compass = b => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(b / 45) % 8];
 const sky = s => { root.dataset.sky = s; document.querySelector('meta[name=theme-color]').content = s === 'dry' ? '#ffd02e' : s === 'wet' ? '#1d5fd0' : '#33475f'; };
 function say(head, sub) { $('head').textContent = head; $('sub').textContent = sub; }
@@ -437,14 +443,28 @@ function wind() {
   put('wind', hi.v > w.v * 1.2 && hi.v > w.v + 4 ? `Up to ${u(hi.v)} ${unit} ${later(hi.t)}` : lo.v < w.v * .75 && lo.v < w.v - 4 ? `Easing to ${u(lo.v)} ${unit} ${later(lo.t)}` : u(hi.v) < 4 ? 'Staying calm' : `Staying around ${u(w.v)} ${unit}`, 'Near the ground, from the hourly forecast.');
   strip('wind', a => a.v, u, 40, a => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${unit} from the ${compass(a.from)}"><path transform="rotate(${Math.round(a.from)} 8 8)" d="M8 2v12M4 10l4 4 4-4"/></svg>`);
 }
-function strip(id, get, text, full, icon) {         // small bars: now, then every 3 hours
-  const now = nowS(), hour = Math.ceil(now / 3600) * 3600, cols = [now, ...[2, 5, 8, 11, 14, 17, 20].map(h => hour + h * 3600)].map(airAt), top = Math.max(...cols.map(get)), list = document.createElement('ol'); list.className = 'strip';
+function eight() { const now = nowS(), hour = Math.ceil(now / 3600) * 3600; return [now, ...[2, 5, 8, 11, 14, 17, 20].map(h => hour + h * 3600)]; }   // now, then every 3 hours
+function strip(id, get, text, full, icon, cols = eight().map(airAt)) {
+  const top = Math.max(...cols.map(get)), list = document.createElement('ol'); list.className = 'strip';
   cols.forEach((c, i) => {
-    const li = document.createElement('li'), name = new Date(c.t * 1000).toLocaleTimeString([], { hour: 'numeric' }); if (icon && i === cols.findIndex(q => get(q) === top)) li.className = 'top1';
+    const li = document.createElement('li'), name = new Date(c.t * 1000).toLocaleTimeString([], { hour: 'numeric' }); if (id !== 'cloud' && i === cols.findIndex(q => get(q) === top)) li.className = 'top1';
     li.innerHTML = `<b>${text(get(c))}</b>${icon ? icon(c) : ''}<i style="height:${Math.max(3, Math.round(get(c) / Math.max(full, top) * 48))}px"></i><span></span>`;
     li.lastChild.textContent = !i ? 'Now' : isNaN(name) ? name : name + ':00'; list.append(li);
   });
   $(id).append(list);
+}
+function fall(r, showers) {                         // how much, over the next 24 hours
+  const now = nowS(), day = (S.hours || []).filter(h => h.t > now && h.t < now + 25 * 3600).map(h => { const part = Math.min(1, (h.t - now) / 3600); return { from: Math.max(now, h.t - 3600), rate: h.mm, pile: h.snow, mm: h.mm * part, snow: h.snow * part }; });
+  $('fallRow').hidden = day.length < 24; if (day.length < 24) return;
+  const sum = (a, k) => a.reduce((n, h) => n + h[k], 0), water = sum(day, 'mm'), cm = sum(day, 'snow'), wet = Math.max(0, water - cm / .7), white = cm >= .1, rain = wet >= .2;
+  $('fallName').textContent = `${white ? rain ? 'Rain and snow' : 'Snow' : 'Rain'}, next 24 hours`;
+  if (!white && !rain) return put('fall', 'None in the forecast', showers ? 'The radar shows a shower that the hourly forecast misses.' : '');
+  const top = day.reduce((a, b) => b.rate > a.rate ? b : a);
+  const total = white ? cm < 1 ? 'A dusting.' : cm < 5 ? 'Enough to cover the ground.' : cm < 15 ? 'Enough to slow traffic.' : 'A lot of snow for one day.'
+    : wet < 1 ? 'Barely enough to wet the ground.' : wet < 5 ? 'Enough for wet streets and small puddles.' : wet < 15 ? 'A properly wet day.' : wet < 50 ? 'A lot of rain for one day.' : 'Very heavy for one day. Check for flood warnings.';
+  put('fall', Cap([white && `${deep(cm)} of snow`, rain && `${depth(wet)}${white ? ' of rain' : ''}`].filter(Boolean).join(', ')), `${total} Heaviest ${top.from <= now ? 'this hour' : later(top.from)}, with ${top.pile > .03 ? deep(top.pile) : depth(top.rate)} in that hour.`);
+  const from = eight(), key = white && !rain ? 'snow' : 'mm', bins = from.map((t, i) => ({ t, n: sum(day.filter(h => h.from >= t && h.from < (from[i + 1] || t + 3 * 3600)), key) }));
+  strip('fall', b => b.n, n => { const v = INCH ? n / (key === 'snow' ? 2.54 : 25.4) : n; return v < (INCH ? .01 : .1) ? '0' : v < 1 ? v.toFixed(INCH ? 2 : 1).slice(INCH ? 1 : 0) : INCH ? v.toFixed(1) : Math.round(v); }, 6, null, bins);
 }
 function clouds() {
   const now = nowS(), w = airAt(now), hour = Math.ceil(now / 3600) * 3600, day = Array.from({ length: 24 }, (_, i) => airAt(hour + i * 3600)).filter(a => a && Number.isFinite(a.cloud));
@@ -526,7 +546,7 @@ function show() {
   $('nextRow').hidden = !radar;
   if (radar) {
     const T = S.frames.at(-1).t, far = r.horizon;
-    $('status').textContent = [r.wet ? `${raining.replace(/^./, c => c.toUpperCase())} now` : r.clearing ? 'Edge of a shower' : 'Dry now', place, `radar ${clock(T)}`].filter(Boolean).join(' · ');
+    $('status').textContent = [r.wet ? `${Cap(strength(list[0].mm, cold))} ${Rain.toLowerCase()} now${cold ? '' : `, ${INCH ? `${(list[0].mm / 25.4).toFixed(2)} in/h` : list[0].mm < 1 ? 'under 1 mm/h' : `${Math.round(list[0].mm)} mm/h`}`}` : r.clearing ? 'Edge of a shower' : 'Dry now', place, `radar ${clock(T)}`].filter(Boolean).join(' · ');
     sky(r.wet ? 'wet' : 'dry');
     const gap = Core.nearest(S.frames.at(-1), S.km), calm = !S.m && gap > 40;
     if (calm) say(`No ${Rain.toLowerCase()} near you`, gap === Infinity ? `Nothing on radar within ${far10(Core.H * S.km)}.` : `The closest on radar is about ${far10(gap)} away.`);
@@ -534,14 +554,14 @@ function show() {
     else if (r.wet && !S.m) say(`${raining.replace(/^./, c => c.toUpperCase())}, no clear end yet`, 'It isn’t moving enough on radar to time the end. Check again in 10 minutes.');
     else if (r.wet) say(`Still ${raining} at ${about(far)}`, `No gap on radar before then.${sp && sp.pause && sp.pause > far ? ` The hourly forecast has a break ${later(sp.pause)}.` : ''}`);
     else if (r.clearing) say(`${Rain} is clearing now`, 'The back edge is passing over you. Give it a few minutes.');
-    else if (r.next && r.next.chance >= .35) say(`${Rain} ${r.next.chance >= .6 ? '' : 'possible '}around ${about(r.next.start.t)}`, `It’s dry now. A ${strength(r.next.mm)} ${shower} ${r.next.chance >= .6 ? 'will probably' : 'might'} reach you in ${inMin(r.next.start.t)}.`);
+    else if (r.next && r.next.chance >= .35) say(`${Rain} ${r.next.chance >= .6 ? '' : 'possible '}around ${about(r.next.start.t)}`, `It’s dry now. A ${strength(r.next.mm, cold)} ${shower} ${r.next.chance >= .6 ? 'will probably' : 'might'} reach you in ${inMin(r.next.start.t)}.`);
     else if (r.next) say('Probably staying dry', `Small chance of a ${shower} around ${about(r.next.start.t)}. The radar can see ahead to about ${about(far)}.`);
     else say(`No ${Rain.toLowerCase()} heading your way`, `Nothing on radar looks set to reach you before ${about(far)}.`);
     const n = r.next;
     if (n) {
       const len = Math.max(5, Math.round((n.end.t - n.start.t) / 300) * 5);
       put('next', `${n.chance >= .6 ? 'Likely' : n.chance >= .35 ? 'Possible' : 'Small chance'} around ${about(n.start.t)}`,
-        `${strength(n.mm).replace(/^./, c => c.toUpperCase())} ${shower}, ${Math.max(10, Math.round(n.chance * 10) * 10)}% chance${n.open ? '' : `, lasting about ${len} minutes`}.`);
+        `${Cap(strength(n.mm, cold))} ${shower}, ${Math.max(10, Math.round(n.chance * 10) * 10)}% chance${n.open ? '' : `, lasting about ${len} minutes`}. ${cold || n.open ? '' : `${Cap(depth(list.reduce((s, q) => s + (q.t >= n.start.t && q.t < n.end.t ? q.mm / 60 : 0), 0)))} in all. `}${feel(n.mm, cold)}`);
     } else if (calm) put('next', 'None on radar', '');
     else put('next', r.wet && !r.end ? 'No break in sight' : `None seen before ${about(far)}`, 'That is as far ahead as the radar can tell for now.');
     bars(list); S.list = list; map();
@@ -554,11 +574,12 @@ function show() {
     if (sp.wetNow) say(sp.pause ? `${Rain} eases ${later(sp.pause)}` : `${Rain} for the coming days`, why);
     else say(sp.next ? `${sp.nextCold ? 'Snow' : 'Rain'} ${later(sp.next)}` : 'No rain for days', `${sp.next ? 'It should be dry until then. ' : ''}${why}`);
   }
+  fall(r, radar && (r.wet || (r.next && r.next.chance >= .35)));
   wear(radar ? r : null);
   $('spellRow').hidden = !sp;
   if (sp) {
     if (sp.dry) put('spell', 'No rain in the next day', 'From the hourly forecast.');
-    else if (sp.sure) put('spell', dayTime(sp.end), 'After that, at least 24 dry hours in the forecast.');
+    else if (sp.sure) put('spell', dayTime(sp.end), `After that, at least 24 dry hours in the forecast. ${Cap(depth(S.hours.reduce((n, h) => n + (h.t > now && h.t <= sp.end ? h.mm : 0), 0)))}${cold || sp.nextCold ? ' of water' : ''} until then.`);
     else put('spell', 'Not within the next 5 days', 'The forecast has more rain on the way.');
   }
 }
