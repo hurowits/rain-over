@@ -52,6 +52,7 @@ h1{margin:10px 0 8px;font-size:clamp(38px,11.5vw,60px);line-height:1.02;font-wei
       <button id="refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-.6 4.5"/><path d="M20.5 4.5V11H14"/></svg></button></div>
     <h1 id="head">Checking the radar</h1>
     <p id="sub">Allow location when your phone asks, so the forecast is for where you are standing.</p>
+    <p id="gust" hidden></p>
     <button id="act" hidden>Try again</button>
     <div id="chart" hidden>
       <div class="bars" id="bars" role="img" aria-label="Chance of rain over the next two hours"></div>
@@ -91,6 +92,15 @@ dl div:last-child{border:0}
 dt{color:var(--soft);font-size:15px}
 dd{margin:2px 0 0;font-size:24px;font-weight:700;line-height:1.2;text-wrap:balance}
 dd small{display:block;margin-top:4px;font-size:16px;font-weight:400;line-height:1.4;color:var(--soft)}
+#gust{margin:6px 0 0;font-size:18px}
+.wind{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;list-style:none;margin:14px 0 0;padding:0;font-size:13px;font-weight:500;text-align:center;font-variant-numeric:tabular-nums}
+.wind li{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px}
+.wind b{font-size:16px}
+.wind i{width:100%;border-radius:3px 3px 0 0;background:var(--soft);opacity:.45}
+.wind .top1 i{background:var(--ink);opacity:1}
+.wind svg{width:16px;height:16px}
+.wind span{color:var(--soft);white-space:nowrap}
+@media (max-width:360px){.wind span{font-size:11px}}
 footer{padding-block:16px calc(28px + env(safe-area-inset-bottom));border-top:1px solid var(--line);font-size:14px;color:var(--soft)}
 footer p{margin:0 0 10px}
 footer a{color:inherit;display:inline-block;padding-block:4px}
@@ -99,6 +109,8 @@ footer a{color:inherit;display:inline-block;padding-block:4px}
   <dl id="more" hidden>
     <div id="nextRow"><dt>Next shower</dt><dd id="next"></dd></div>
     <div id="spellRow"><dt>Rainy spell over</dt><dd id="spell"></dd></div>
+    <div id="snowRow" hidden><dt>Next snow</dt><dd id="snow"></dd></div>
+    <div id="windRow" hidden><dt>Wind, next 24 hours</dt><dd id="wind"></dd></div>
   </dl>
 </main>
 <footer><div class="wrap">
@@ -283,10 +295,11 @@ const Core = (() => {
   function spell(hours, now) {
     const h = hours.filter(q => q.t > now), wet = q => q.mm >= .2 || (q.mm >= .1 && q.chance >= 50);
     if (!h.length) return null;
+    const flaky = q => q.mm >= .1 ? q.snow > .03 : q.temp <= 1;             // falls as snow
     let last = -1;
     for (let i = 0; i < h.length; i++) { if (wet(h[i])) { if (last >= 0 && i - last > 24) break; if (last < 0 && i >= 24) break; last = i; } }
     const first = h.findIndex(wet), pause = h.findIndex((q, i) => i + 2 < h.length && !wet(q) && !wet(h[i + 1]) && !wet(h[i + 2]));
-    return { dry: last < 0, end: last < 0 ? null : h[last].t, sure: h.length - 1 - last >= 24, pause: pause < 0 ? null : h[pause].t - 3600, next: first < 0 ? null : h[first].t - 3600, wetNow: wet(h[0]), cold: h[0].temp <= 1 };
+    return { dry: last < 0, end: last < 0 ? null : h[last].t, sure: h.length - 1 - last >= 24, pause: pause < 0 ? null : h[pause].t - 3600, next: first < 0 ? null : h[first].t - 3600, wetNow: wet(h[0]), cold: flaky(h[0]), nextCold: first >= 0 && flaky(h[first]) };
   }
   return { N, H, WORLD, WET, K, dbz, decode, clean, motion, outlook, read, sees, nearest, spell, px, py, kmPerPx };
 })();
@@ -362,23 +375,26 @@ async function json(url, more) {                    // give up after 8 seconds
 }
 async function loadHours() {                        // hourly forecast; each value covers the hour before t
   const r = n => Math.round(n * 100) / 100, lat = r(S.pos.lat), lon = r(S.pos.lon), place = lat + ',' + lon;
-  if (S.hoursFor !== place) { S.hours = null; S.hoursFor = place; }
+  if (S.hoursFor !== place) { S.hours = S.wind = null; S.hoursFor = place; }
   const meteo = async () => {
-    const h = (await json(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=precipitation,precipitation_probability,temperature_2m&forecast_days=6&timeformat=unixtime`)).hourly;
-    return h.time.map((t, i) => ({ t, mm: +h.precipitation[i] || 0, chance: +h.precipitation_probability[i] || 0, temp: h.temperature_2m?.[i] ?? 15 }));
+    const h = (await json(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=precipitation,precipitation_probability,temperature_2m,snowfall,wind_speed_10m,wind_gusts_10m,wind_direction_10m&forecast_days=6&timeformat=unixtime`)).hourly;
+    return { hours: h.time.map((t, i) => ({ t, mm: +h.precipitation[i] || 0, chance: +h.precipitation_probability[i] || 0, temp: h.temperature_2m?.[i] ?? 15, snow: +h.snowfall?.[i] || 0 })),
+      wind: h.time.map((t, i) => ({ t, v: h.wind_speed_10m[i], from: h.wind_direction_10m[i], gust: h.wind_gusts_10m[i] })) };
   };
   const norway = async () => {                      // hourly for about 2 days, then in 6-hour steps
-    const out = [];
+    const out = [], wind = [];
     for (const { time, data } of (await json(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`)).properties.timeseries) {
       const t = Date.parse(time) / 1000, temp = data.instant.details.air_temperature, one = data.next_1_hours?.details.precipitation_amount, six = data.next_6_hours?.details.precipitation_amount;
-      if (one !== undefined) out.push({ t: t + 3600, mm: one, chance: 60, temp });
-      else if (six !== undefined) for (let i = 1; i < 7; i++) out.push({ t: t + i * 3600, mm: six >= .5 ? Math.max(.2, six / 6) : 0, chance: 60, temp });
+      wind.push({ t, v: data.instant.details.wind_speed * 3.6, from: data.instant.details.wind_from_direction });
+      const flakes = n => /snow/.test(data[n]?.summary?.symbol_code) ? .7 : 0;   // 1 mm of water makes about 0.7 cm of snow
+      if (one !== undefined) out.push({ t: t + 3600, mm: one, chance: 60, temp, snow: one * flakes('next_1_hours') });
+      else if (six !== undefined) for (let i = 1; i < 7; i++) out.push({ t: t + i * 3600, mm: six >= .5 ? Math.max(.2, six / 6) : 0, chance: 60, temp, snow: six / 6 * flakes('next_6_hours') });
     }
     if (!out.length) throw new Error('empty');
-    return out;
+    return { hours: out, wind };
   };
-  const hours = await meteo().catch(norway);
-  if (S.hoursFor === place) S.hours = hours;
+  const got = await meteo().catch(norway);
+  if (S.hoursFor === place) { S.hours = got.hours; S.wind = got.wind.filter(w => Number.isFinite(w.v) && Number.isFinite(w.from)); }
 }
 
 /* ---------- words ---------- */
@@ -389,6 +405,7 @@ const dayTime = t => { const d = new Date(t * 1000), days = Math.round((new Date
   return `${days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : d.toLocaleDateString([], { weekday: 'long' })}, about ${clock(t)}`; };
 const later = t => t - nowS() < 12 * 3600 ? `around ${clock(t)}` : dayTime(t).replace(/^To/, 'to');
 const MILES = /^(America\/(New_York|Detroit|Chicago|Menominee|Indiana|Kentucky|North_Dakota|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau)|Pacific\/Honolulu|Europe\/London)/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+const INCH = MILES && !/^Europe/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
 const far10 = km => MILES ? `${Math.max(5, Math.round(km / 1.609 / 5) * 5)} miles` : `${Math.max(10, Math.round(km / 10) * 10)} km`;
 const pace = kmh => MILES ? `${Math.round(kmh / 1.609 / 5) * 5} mph` : `${Math.round(kmh / 5) * 5} km/h`;
 const strength = mm => mm < 1 ? 'light' : mm < 5 ? 'moderate' : 'heavy';
@@ -397,8 +414,36 @@ const sky = s => { root.dataset.sky = s; document.querySelector('meta[name=theme
 function say(head, sub) { $('head').textContent = head; $('sub').textContent = sub; }
 function put(id, big, small) { const e = $(id); e.textContent = big; if (small) { const s = document.createElement('small'); s.textContent = small; e.append(s); } }
 
+function windAt(t) {                                // speed and direction between the two nearest forecast times
+  const w = S.wind || [], i = w.findIndex(q => q.t > t); if (i < 1) return null;
+  const a = w[i - 1], b = w[i], f = (t - a.t) / (b.t - a.t), r = Math.PI / 180, mix = g => (1 - f) * g(a.from * r) + f * g(b.from * r);
+  return { t, v: a.v + f * (b.v - a.v), from: (Math.atan2(mix(Math.sin), mix(Math.cos)) / r + 360) % 360, gust: b.gust };   // a gust value covers the hour before its time
+}
+function wind() {
+  const now = nowS(), w = windAt(now), u = v => Math.round(MILES ? v / 1.609 : v), unit = MILES ? 'mph' : 'km/h';
+  $('gust').hidden = $('windRow').hidden = !w; if (!w) return;
+  $('gust').textContent = u(w.v) < 2 ? 'Almost no wind now.' : `Wind now ${u(w.v)} ${unit} from the ${compass(w.from)}${w.gust > w.v + 5 ? `, gusts up to ${u(w.gust)}` : ''}.`;
+  const hour = Math.ceil(now / 3600) * 3600, day = Array.from({ length: 24 }, (_, i) => windAt(hour + i * 3600)).filter(Boolean);
+  if (day.length < 24) { $('windRow').hidden = true; return; }
+  const hi = day.reduce((a, b) => b.v > a.v ? b : a), lo = day.reduce((a, b) => b.v < a.v ? b : a);
+  put('wind', hi.v > w.v * 1.2 && hi.v > w.v + 4 ? `Up to ${u(hi.v)} ${unit} ${later(hi.t)}` : lo.v < w.v * .75 && lo.v < w.v - 4 ? `Easing to ${u(lo.v)} ${unit} ${later(lo.t)}` : u(hi.v) < 4 ? 'Staying calm' : `Staying around ${u(w.v)} ${unit}`, 'Near the ground, from the hourly forecast.');
+  const cols = [w, ...[1, 2, 3, 4, 5, 6, 7].map(i => windAt(hour + (i * 3 - 1) * 3600))], top = Math.max(...cols.map(c => c.v)), list = document.createElement('ol'); list.className = 'wind';
+  for (const c of cols) {
+    const li = document.createElement('li'), name = new Date(c.t * 1000).toLocaleTimeString([], { hour: 'numeric' }); if (c.v === top) li.className = 'top1';
+    li.innerHTML = `<b>${u(c.v)}</b><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${unit} from the ${compass(c.from)}"><path transform="rotate(${Math.round(c.from)} 8 8)" d="M8 2v12M4 10l4 4 4-4"/></svg><i style="height:${Math.max(3, Math.round(c.v / Math.max(40, top) * 48))}px"></i><span></span>`;
+    li.lastChild.textContent = c === w ? 'Now' : isNaN(name) ? name : name + ':00'; list.append(li);
+  }
+  $('wind').append(list);
+}
+function snow() {
+  const now = nowS(), all = (S.hours || []).filter(h => h.t > now && h.t < now + 5 * 86400 && h.snow > .05), cm = all.reduce((n, h) => n + h.snow, 0);
+  $('snowRow').hidden = !all.length; if (!all.length) return;
+  const size = INCH ? [cm / 2.54, 'inch', 'inches'] : [cm, 'cm', 'cm'], n = Math.round(size[0]), from = all[0].t - 3600;
+  put('snow', from <= now ? 'This hour' : dayTime(from), `${n < 1 ? `Less than 1 ${size[1]}` : `About ${n} ${n === 1 ? size[1] : size[2]}`} over the next 5 days, from the hourly forecast.`);
+}
 function show() {
   if (!S.pos) return;
+  wind(); snow();
   const now = nowS(), sp = S.hours && Core.spell(S.hours, now), cold = sp && sp.cold;
   const Rain = cold ? 'Snow' : 'Rain', raining = cold ? 'snowing' : 'raining', shower = cold ? 'snow shower' : 'shower';
   let radar = S.covered && !S.radarFail && S.frames.length > 0, list, r, edge = false;
@@ -440,7 +485,7 @@ function show() {
     if (!sp) { sky('unknown'); $('status').textContent = 'No data'; $('more').hidden = true; $('act').hidden = false; return say('No weather data right now', `${S.covered ? 'Neither the radar nor the forecast answered.' : 'There is no radar where you are, and the forecast didn’t answer.'} Check your connection and try again.`); }
     sky(sp.wetNow ? 'wet' : 'dry');
     if (sp.wetNow) say(sp.pause ? `${Rain} eases ${later(sp.pause)}` : `${Rain} for the coming days`, why);
-    else say(sp.next ? `${Rain} ${later(sp.next)}` : 'No rain for days', `${sp.next ? 'It should be dry until then. ' : ''}${why}`);
+    else say(sp.next ? `${sp.nextCold ? 'Snow' : 'Rain'} ${later(sp.next)}` : 'No rain for days', `${sp.next ? 'It should be dry until then. ' : ''}${why}`);
   }
   $('spellRow').hidden = !sp;
   if (sp) {
