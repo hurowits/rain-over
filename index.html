@@ -56,7 +56,7 @@ h1{margin:10px 0 8px;font-size:clamp(38px,11.5vw,60px);line-height:1.02;font-wei
     <div id="chart" hidden>
       <div class="bars" id="bars" role="img" aria-label="Chance of rain over the next two hours"></div>
       <div class="ticks" id="ticks"></div>
-      <p class="cap">Chance of rain where you are, next 2 hours</p>
+      <p class="cap" id="cap">Chance of rain where you are, next 2 hours</p>
     </div>
   </div>
 </header>
@@ -103,8 +103,8 @@ footer a{color:inherit;display:inline-block;padding-block:4px}
 </main>
 <footer><div class="wrap">
   <p>An estimate: it moves the rain already on radar along its current track, so showers that form or fade on the way will throw it off. For storm and flood warnings use your national weather service.</p>
-  <p><a href="https://www.rainviewer.com/">Weather data by RainViewer</a> · <a href="https://open-meteo.com/">Forecast by Open-Meteo</a> · <a href="https://ims.gov.il/en/RadarSatellite">Israel Meteorological Service radar</a></p>
-  <p>Your exact position stays on this phone. Only the map area and a location rounded to about 1 km are sent out.</p>
+  <p><a href="https://www.rainviewer.com/">Weather data by RainViewer</a> · <a href="https://open-meteo.com/">Forecast by Open-Meteo</a> · <a id="official" href="https://severeweather.wmo.int/">Official weather warnings (WMO)</a></p>
+  <p>Your exact position stays on this phone. Only the map area and a location rounded to about 1 km are sent out. Radar covers much of the world, but not all of it. Where there is none, the app uses the hourly forecast.</p>
 </div></footer>
 
 <script id="core">
@@ -196,7 +196,7 @@ const Core = (() => {
 
   // One velocity for the area (px per minute), from all consecutive frame pairs together.
   function motion(frames, km) {
-    const M = N / 2, R = Math.ceil(130 / 6 / (2 * km)), soft = frames.map(f => soften(f.d)), sum = new Float32Array((2 * R + 1) ** 2), pairs = [];
+    const M = N / 2, R = Math.min(40, Math.ceil(130 / 6 / (2 * km))), soft = frames.map(f => soften(f.d)), sum = new Float32Array((2 * R + 1) ** 2), pairs = [];
     let weight = 0;
     for (let k = frames.length - 1, w = 1; k > 0; k--, w *= .8) {
       const dt = (frames[k].t - frames[k - 1].t) / 60;
@@ -217,8 +217,15 @@ const Core = (() => {
     return { vx, vy, speed, sigma, q: p.q, kmh: speed * 60 * km, bearing: (Math.atan2(vx, -vy) * 180 / Math.PI + 360) % 360 };
   }
 
+  // Is this spot inside radar coverage? (The mask has hairlines between radars, so look at a small patch.)
+  function sees(cover, x, y) {
+    let c = 0;
+    for (let v = -4; v <= 4; v += 2) for (let u = -4; u <= 4; u += 2) c += cover[Math.max(0, Math.min(N - 1, Math.round(y) + v)) * N + Math.max(0, Math.min(N - 1, Math.round(x) + u))];
+    return c > 12;
+  }
+
   // Chance and strength of rain at the window centre for each minute from `now`.
-  function outlook(frames, m, now, km, minutes = 180) {
+  function outlook(frames, m, now, km, minutes = 180, cover = null) {
     const F = frames[frames.length - 1], G = frames[frames.length - 2], v = m || { vx: 0, vy: 0, sigma: 25 / 60 / km, speed: 0 };
     const back = G ? (F.t - G.t) / 60 : 0, sx = Math.round(v.vx * back), sy = Math.round(v.vy * back);
     const get = (d, x, y) => x < 0 || y < 0 || x >= N || y >= N ? 0 : d[y * N + x];
@@ -227,6 +234,7 @@ const Core = (() => {
       const tau = (now - F.t) / 60 + i, cx = H - v.vx * tau, cy = H - v.vy * tau;
       if (Math.abs(cx - H) > H - 12 || Math.abs(cy - H) > H - 12) break;
       if (!v.speed && tau > 45) break;
+      if (i && cover && !sees(cover, cx, cy)) break;           // upstream of here there is no radar
       const s = Math.hypot(K.blur / km, v.sigma * tau);
       let p = 0, w = 0, z = 0;
       for (let b = -6; b <= 6; b++) for (let a = -6; a <= 6; a++) {
@@ -277,10 +285,10 @@ const Core = (() => {
     if (!h.length) return null;
     let last = -1;
     for (let i = 0; i < h.length; i++) { if (wet(h[i])) { if (last >= 0 && i - last > 24) break; if (last < 0 && i >= 24) break; last = i; } }
-    const pause = h.findIndex((q, i) => i + 2 < h.length && !wet(q) && !wet(h[i + 1]) && !wet(h[i + 2]));
-    return { dry: last < 0, end: last < 0 ? null : h[last].t, sure: h.length - 1 - last >= 24, pause: pause < 0 ? null : h[pause].t - 3600, wetNow: wet(h[0]) };
+    const first = h.findIndex(wet), pause = h.findIndex((q, i) => i + 2 < h.length && !wet(q) && !wet(h[i + 1]) && !wet(h[i + 2]));
+    return { dry: last < 0, end: last < 0 ? null : h[last].t, sure: h.length - 1 - last >= 24, pause: pause < 0 ? null : h[pause].t - 3600, next: first < 0 ? null : h[first].t - 3600, wetNow: wet(h[0]), cold: h[0].temp <= 1 };
   }
-  return { N, H, WORLD, WET, K, dbz, decode, clean, motion, outlook, read, nearest, spell, px, py, kmPerPx };
+  return { N, H, WORLD, WET, K, dbz, decode, clean, motion, outlook, read, sees, nearest, spell, px, py, kmPerPx };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 </script>
@@ -295,6 +303,7 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } cat
 const S = { pos: null, old: false, frames: [], tiles: new Map(), m: null, km: .5, covered: true, hours: null, busy: false, at: 0, radarFail: false, playing: 0 };
 
 /* ---------- where you are ---------- */
+const pinned = () => { const m = /^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(location.hash); return m && Math.abs(m[1]) < 85 && Math.abs(m[2]) <= 180 ? { lat: +m[1], lon: +m[2] } : null; };
 function locate() {
   const ask = o => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok(p.coords), no, o));
   if (!navigator.geolocation) return Promise.reject({ code: 2 });
@@ -333,7 +342,7 @@ async function loadRadar() {
   const past = list.radar.past.slice(-FRAMES), fresh = new Map();
   if (S.here !== here) {
     S.tiles.clear(); S.here = here;
-    S.covered = await windowOf((x, y) => `${list.host}/v2/coverage/0/512/7/${x}/${y}/0/0_0.png`, X, Y).then(a => { let c = 0; for (let v = -3; v < 4; v++) for (let u = -3; u < 4; u++) c += a[((Core.H + v) * Core.N + Core.H + u) * 4 + 3] < 128; return c > 24; }).catch(() => true);
+    S.covered = await windowOf((x, y) => `${list.host}/v2/coverage/0/512/7/${x}/${y}/0/0_0.png`, X, Y).then(a => { S.cover = Uint8Array.from({ length: Core.N * Core.N }, (_, i) => +(a[i * 4 + 3] < 128)); return Core.sees(S.cover, Core.H, Core.H); }).catch(() => { S.cover = null; return true; });
   }
   await Promise.all(past.map(async f => {
     const hit = S.tiles.get(f.path);
@@ -349,8 +358,8 @@ async function loadRadar() {
 }
 async function loadHours() {
   const r = n => Math.round(n * 100) / 100;
-  const j = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${r(S.pos.lat)}&longitude=${r(S.pos.lon)}&hourly=precipitation,precipitation_probability&forecast_days=6&timeformat=unixtime`).then(q => { if (!q.ok) throw new Error('hours'); return q.json(); });
-  S.hours = j.hourly.time.map((t, i) => ({ t, mm: +j.hourly.precipitation[i] || 0, chance: +j.hourly.precipitation_probability[i] || 0 }));   // each value covers the hour before t
+  const j = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${r(S.pos.lat)}&longitude=${r(S.pos.lon)}&hourly=precipitation,precipitation_probability,temperature_2m&forecast_days=6&timeformat=unixtime`).then(q => { if (!q.ok) throw new Error('hours'); return q.json(); });
+  S.hours = j.hourly.time.map((t, i) => ({ t, mm: +j.hourly.precipitation[i] || 0, chance: +j.hourly.precipitation_probability[i] || 0, temp: j.hourly.temperature_2m?.[i] ?? 15 }));   // each value covers the hour before t
 }
 
 /* ---------- words ---------- */
@@ -359,6 +368,10 @@ const inMin = t => { const m = Math.max(1, Math.round((t - nowS()) / 60)); retur
 const between = q => { const s = Math.max(3, q.slack) * 60, lo = Math.max(nowS(), q.t - s); return `${clock(lo)} and ${clock(q.t + s)}`; };
 const dayTime = t => { const d = new Date(t * 1000), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
   return `${days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : d.toLocaleDateString([], { weekday: 'long' })}, about ${clock(t)}`; };
+const later = t => t - nowS() < 12 * 3600 ? `around ${clock(t)}` : dayTime(t).replace(/^To/, 'to');
+const MILES = /^(America\/(New_York|Detroit|Chicago|Menominee|Indiana|Kentucky|North_Dakota|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau)|Pacific\/Honolulu|Europe\/London)/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+const far10 = km => MILES ? `${Math.max(5, Math.round(km / 1.609 / 5) * 5)} miles` : `${Math.max(10, Math.round(km / 10) * 10)} km`;
+const pace = kmh => MILES ? `${Math.round(kmh / 1.609 / 5) * 5} mph` : `${Math.round(kmh / 5) * 5} km/h`;
 const strength = mm => mm < 1 ? 'light' : mm < 5 ? 'moderate' : 'heavy';
 const compass = b => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(b / 45) % 8];
 const sky = s => { root.dataset.sky = s; document.querySelector('meta[name=theme-color]').content = s === 'dry' ? '#ffd02e' : s === 'wet' ? '#1d5fd0' : '#33475f'; };
@@ -367,39 +380,48 @@ function put(id, big, small) { const e = $(id); e.textContent = big; if (small) 
 
 function show() {
   if (!S.pos) return;
-  const now = nowS(), sp = S.hours && Core.spell(S.hours, now), radar = S.covered && !S.radarFail && S.frames.length > 0;
+  const now = nowS(), sp = S.hours && Core.spell(S.hours, now), cold = sp && sp.cold;
+  const Rain = cold ? 'Snow' : 'Rain', raining = cold ? 'snowing' : 'raining', shower = cold ? 'snow shower' : 'shower';
+  let radar = S.covered && !S.radarFail && S.frames.length > 0, list, r, edge = false;
+  if (radar) {
+    list = Core.outlook(S.frames, S.m, now, S.km, 180, S.cover); r = Core.read(list);
+    if (sp && !r.wet && !r.clearing && !r.next && S.m && r.horizon - now < 900) { radar = false; edge = true; }   // too close to the edge of coverage to say anything
+  }
   $('act').hidden = true; $('chart').hidden = $('radar').hidden = !radar; $('more').hidden = false;
-  const place = S.old ? 'Last known place' : '';
+  const place = S.pin ? 'Chosen place' : S.old ? 'Last known place' : '';
+  const il = S.pos.lat > 29.4 && S.pos.lat < 33.4 && S.pos.lon > 34.2 && S.pos.lon < 35.9, off = $('official');
+  off.href = il ? 'https://ims.gov.il/en/RadarSatellite' : 'https://severeweather.wmo.int/'; off.textContent = il ? 'Israel Meteorological Service radar' : 'Official weather warnings (WMO)';
+  $('cap').textContent = `Chance of ${Rain.toLowerCase()} where you are, next 2 hours`;
   $('nextRow').hidden = !radar;
   if (radar) {
-    const list = Core.outlook(S.frames, S.m, now, S.km), r = Core.read(list), T = S.frames.at(-1).t, far = r.horizon;
-    $('status').textContent = [r.wet ? 'Raining now' : r.clearing ? 'Edge of a shower' : 'Dry now', place || `radar ${clock(T)}`].join(' · ');
+    const T = S.frames.at(-1).t, far = r.horizon;
+    $('status').textContent = [r.wet ? `${raining.replace(/^./, c => c.toUpperCase())} now` : r.clearing ? 'Edge of a shower' : 'Dry now', place, `radar ${clock(T)}`].filter(Boolean).join(' · ');
     sky(r.wet ? 'wet' : 'dry');
     const gap = Core.nearest(S.frames.at(-1), S.km), calm = !S.m && gap > 40;
-    if (calm) say('No rain near you', gap === Infinity ? 'Nothing on radar within 130 km.' : `The closest rain on radar is about ${Math.round(gap / 10) * 10} km away.`);
-    else if (r.wet && r.end) say(`Rain stops around ${about(r.end.t)}`, `In ${inMin(r.end.t)}. Most likely between ${between(r.end)}.`);
-    else if (r.wet && !S.m) say('Raining, no clear end yet', 'The rain isn’t moving enough on radar to time the end. Check again in 10 minutes.');
-    else if (r.wet) say(`Still raining at ${about(far)}`, `No gap on radar before then.${sp && sp.pause && sp.pause > far ? ` The hourly forecast has a break ${dayTime(sp.pause).replace(/^T/, 't')}.` : ''}`);
-    else if (r.clearing) say('Rain is clearing now', 'The back edge is passing over you. Give it a few minutes.');
-    else if (r.next && r.next.chance >= .35) say(`Dry until about ${about(r.next.start.t)}`, `Then a ${strength(r.next.mm)} shower is ${r.next.chance >= .6 ? 'likely' : 'possible'}, in ${inMin(r.next.start.t)}.`);
-    else if (r.next) say(`Probably dry until ${about(far)}`, `There is a small chance of a shower around ${about(r.next.start.t)}.`);
-    else say('No rain heading your way', `Nothing on radar looks set to reach you before ${about(far)}.`);
+    if (calm) say(`No ${Rain.toLowerCase()} near you`, gap === Infinity ? `Nothing on radar within ${far10(Core.H * S.km)}.` : `The closest on radar is about ${far10(gap)} away.`);
+    else if (r.wet && r.end) say(`${Rain} stops around ${about(r.end.t)}`, `In ${inMin(r.end.t)}. Most likely between ${between(r.end)}.`);
+    else if (r.wet && !S.m) say(`${raining.replace(/^./, c => c.toUpperCase())}, no clear end yet`, 'It isn’t moving enough on radar to time the end. Check again in 10 minutes.');
+    else if (r.wet) say(`Still ${raining} at ${about(far)}`, `No gap on radar before then.${sp && sp.pause && sp.pause > far ? ` The hourly forecast has a break ${later(sp.pause)}.` : ''}`);
+    else if (r.clearing) say(`${Rain} is clearing now`, 'The back edge is passing over you. Give it a few minutes.');
+    else if (r.next && r.next.chance >= .35) say(`Dry until about ${about(r.next.start.t)}`, `Then a ${strength(r.next.mm)} ${shower} is ${r.next.chance >= .6 ? 'likely' : 'possible'}, in ${inMin(r.next.start.t)}.`);
+    else if (r.next) say(`Probably dry until ${about(far)}`, `There is a small chance of a ${shower} around ${about(r.next.start.t)}.`);
+    else say(`No ${Rain.toLowerCase()} heading your way`, `Nothing on radar looks set to reach you before ${about(far)}.`);
     const n = r.next;
     if (n) {
       const len = Math.max(5, Math.round((n.end.t - n.start.t) / 300) * 5);
       put('next', `${n.chance >= .6 ? 'Likely' : n.chance >= .35 ? 'Possible' : 'Small chance'} around ${about(n.start.t)}`,
-        `${strength(n.mm).replace(/^./, c => c.toUpperCase())} shower, ${Math.max(10, Math.round(n.chance * 10) * 10)}% chance${n.open ? '' : `, lasting about ${len} minutes`}.`);
+        `${strength(n.mm).replace(/^./, c => c.toUpperCase())} ${shower}, ${Math.max(10, Math.round(n.chance * 10) * 10)}% chance${n.open ? '' : `, lasting about ${len} minutes`}.`);
     } else if (calm) put('next', 'None on radar', '');
     else put('next', r.wet && !r.end ? 'No break in sight' : `None seen before ${about(far)}`, 'That is as far ahead as the radar can tell for now.');
     bars(list); S.list = list; map();
-    $('how').textContent = S.m && S.m.kmh > 8 ? `Rain is moving ${compass(S.m.bearing)} at ${Math.round(S.m.kmh / 5) * 5} km/h. Whatever sits on a minute mark now reaches you in that many minutes.` : calm ? 'Too little rain around to work out which way it is moving.' : 'The rain is barely moving, so timing is less certain than usual.';
+    $('how').textContent = S.m && S.m.kmh > 8 ? `${Rain} is moving ${compass(S.m.bearing)} at ${pace(S.m.kmh)}. Whatever sits on a minute mark now reaches you in that many minutes.` : calm ? 'Too little rain around to work out which way it is moving.' : 'It is barely moving, so timing is less certain than usual.';
   } else {
-    const why = S.covered ? 'Radar isn’t answering, so this comes from the hourly forecast.' : 'There is no radar where you are, so this comes from the hourly forecast.';
-    $('status').textContent = place || 'Hourly forecast only';
+    const why = edge ? 'You are at the edge of radar coverage, so this comes from the hourly forecast.' : S.covered ? 'Radar isn’t answering, so this comes from the hourly forecast.' : 'There is no radar where you are, so this comes from the hourly forecast.';
+    $('status').textContent = [place, 'Hourly forecast only'].filter(Boolean).join(' · ');
     if (!sp) { sky('unknown'); $('status').textContent = 'No data'; $('more').hidden = true; $('act').hidden = false; return say('No weather data right now', 'Neither the radar nor the forecast answered. Check your connection and try again.'); }
     sky(sp.wetNow ? 'wet' : 'dry');
-    if (sp.wetNow) say(sp.pause ? `Rain eases around ${clock(sp.pause)}` : 'Rain for the coming days', why);
-    else say('Dry this hour', why);
+    if (sp.wetNow) say(sp.pause ? `${Rain} eases ${later(sp.pause)}` : `${Rain} for the coming days`, why);
+    else say(sp.next ? `Dry until ${later(sp.next)}` : 'No rain for days', why);
   }
   $('spellRow').hidden = !sp;
   if (sp) {
@@ -466,9 +488,11 @@ const sized = new ResizeObserver(() => map()); sized.observe($('map'));
 async function run() {
   if (S.busy) return; S.busy = true; document.body.classList.add('busy');
   try {
-    try { S.pos = await locate(); S.old = false; store.set('rainover.pos', S.pos); }
+    S.pin = pinned();
+    if (S.pin) { S.pos = S.pin; S.old = false; }
+    else try { S.pos = await locate(); S.old = false; store.set('rainover.pos', S.pos); }
     catch (e) {
-      const last = S.pos || store.get('rainover.pos');
+      const last = store.get('rainover.pos');
       if (!last) {
         sky('unknown'); $('status').textContent = 'No location'; $('act').hidden = false;
         return say(e && e.code === 1 ? 'Location is turned off' : 'Couldn’t find you', e && e.code === 1 ? 'On iPhone: Settings, Privacy & Security, Location Services, Safari Websites, then choose While Using the App. On Android, allow location for this site in Chrome.' : 'Your phone gave no position. Step near a window and try again.');
@@ -479,7 +503,7 @@ async function run() {
     S.radarFail = a.status === 'rejected'; S.at = Date.now(); show();
   } finally { S.busy = false; document.body.classList.remove('busy'); }
 }
-$('refresh').addEventListener('click', run); $('act').addEventListener('click', run);
+addEventListener('hashchange', run); $('refresh').addEventListener('click', run); $('act').addEventListener('click', run);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - S.at > 60000) run(); });
 setInterval(() => { if (document.hidden) return; if (Date.now() - S.at > 180000) run(); else if (!S.playing && !S.busy && S.at && +$('time').value === 0) show(); }, 30000);
 run();
