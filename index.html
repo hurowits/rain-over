@@ -103,7 +103,7 @@ footer a{color:inherit;display:inline-block;padding-block:4px}
 </main>
 <footer><div class="wrap">
   <p>An estimate: it moves the rain already on radar along its current track, so showers that form or fade on the way will throw it off. For storm and flood warnings use your national weather service.</p>
-  <p><a href="https://www.rainviewer.com/">Weather data by RainViewer</a> · <a href="https://open-meteo.com/">Forecast by Open-Meteo</a> · <a id="official" href="https://severeweather.wmo.int/">Official weather warnings (WMO)</a></p>
+  <p><a href="https://www.rainviewer.com/">Weather data by RainViewer</a> · <a href="https://open-meteo.com/">Forecast by Open-Meteo</a> or <a href="https://www.met.no/en">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) · <a id="official" href="https://severeweather.wmo.int/">Official weather warnings (WMO)</a></p>
   <p>Your exact position stays on this phone. Only the map area and a location rounded to about 1 km are sent out. Radar covers much of the world, but not all of it. Where there is none, the app uses the hourly forecast.</p>
 </div></footer>
 
@@ -314,7 +314,7 @@ function locate() {
 
 /* ---------- radar ---------- */
 function picture(url) {
-  return new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => no(new Error('tile')); i.src = url; });
+  return new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => no(new Error('tile')); i.src = url; setTimeout(i.onerror, 12000); });
 }
 async function windowOf(make, X, Y) {               // the N x N pixels centred on you, stitched from tiles
   const { N, H } = Core, x0 = Math.round(X) - H, y0 = Math.round(Y) - H, c = document.createElement('canvas'); c.width = c.height = N;
@@ -338,7 +338,7 @@ function paint(d) {                                 // decoded frame -> see-thro
 }
 async function loadRadar() {
   const { px, py } = Core, X = px(S.pos.lon), Y = py(S.pos.lat), here = Math.round(X) + ',' + Math.round(Y);
-  const list = await fetch(API, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('radar'); return r.json(); });
+  const list = await json(API, { cache: 'no-store' });
   const past = list.radar.past.slice(-FRAMES), fresh = new Map();
   if (S.here !== here) {
     S.tiles.clear(); S.here = here;
@@ -356,10 +356,29 @@ async function loadRadar() {
   if (!S.frames.length || nowS() - S.frames.at(-1).t > 45 * 60) throw new Error('stale');
   S.km = Core.kmPerPx(S.pos.lat); S.m = Core.motion(S.frames, S.km);
 }
-async function loadHours() {
-  const r = n => Math.round(n * 100) / 100;
-  const j = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${r(S.pos.lat)}&longitude=${r(S.pos.lon)}&hourly=precipitation,precipitation_probability,temperature_2m&forecast_days=6&timeformat=unixtime`).then(q => { if (!q.ok) throw new Error('hours'); return q.json(); });
-  S.hours = j.hourly.time.map((t, i) => ({ t, mm: +j.hourly.precipitation[i] || 0, chance: +j.hourly.precipitation_probability[i] || 0, temp: j.hourly.temperature_2m?.[i] ?? 15 }));   // each value covers the hour before t
+async function json(url, more) {                    // give up after 8 seconds
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 8000);
+  try { const q = await fetch(url, { signal: c.signal, ...more }); if (!q.ok) throw new Error(q.status); return await q.json(); } finally { clearTimeout(t); }
+}
+async function loadHours() {                        // hourly forecast; each value covers the hour before t
+  const r = n => Math.round(n * 100) / 100, lat = r(S.pos.lat), lon = r(S.pos.lon), place = lat + ',' + lon;
+  if (S.hoursFor !== place) { S.hours = null; S.hoursFor = place; }
+  const meteo = async () => {
+    const h = (await json(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=precipitation,precipitation_probability,temperature_2m&forecast_days=6&timeformat=unixtime`)).hourly;
+    return h.time.map((t, i) => ({ t, mm: +h.precipitation[i] || 0, chance: +h.precipitation_probability[i] || 0, temp: h.temperature_2m?.[i] ?? 15 }));
+  };
+  const norway = async () => {                      // hourly for about 2 days, then in 6-hour steps
+    const out = [];
+    for (const { time, data } of (await json(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`)).properties.timeseries) {
+      const t = Date.parse(time) / 1000, temp = data.instant.details.air_temperature, one = data.next_1_hours?.details.precipitation_amount, six = data.next_6_hours?.details.precipitation_amount;
+      if (one !== undefined) out.push({ t: t + 3600, mm: one, chance: 60, temp });
+      else if (six !== undefined) for (let i = 1; i < 7; i++) out.push({ t: t + i * 3600, mm: six >= .5 ? Math.max(.2, six / 6) : 0, chance: 60, temp });
+    }
+    if (!out.length) throw new Error('empty');
+    return out;
+  };
+  const hours = await meteo().catch(norway);
+  if (S.hoursFor === place) S.hours = hours;
 }
 
 /* ---------- words ---------- */
@@ -418,7 +437,7 @@ function show() {
   } else {
     const why = edge ? 'You are at the edge of radar coverage, so this comes from the hourly forecast.' : S.covered ? 'Radar isn’t answering, so this comes from the hourly forecast.' : 'There is no radar where you are, so this comes from the hourly forecast.';
     $('status').textContent = [place, 'Hourly forecast only'].filter(Boolean).join(' · ');
-    if (!sp) { sky('unknown'); $('status').textContent = 'No data'; $('more').hidden = true; $('act').hidden = false; return say('No weather data right now', 'Neither the radar nor the forecast answered. Check your connection and try again.'); }
+    if (!sp) { sky('unknown'); $('status').textContent = 'No data'; $('more').hidden = true; $('act').hidden = false; return say('No weather data right now', `${S.covered ? 'Neither the radar nor the forecast answered.' : 'There is no radar where you are, and the forecast didn’t answer.'} Check your connection and try again.`); }
     sky(sp.wetNow ? 'wet' : 'dry');
     if (sp.wetNow) say(sp.pause ? `${Rain} eases ${later(sp.pause)}` : `${Rain} for the coming days`, why);
     else say(sp.next ? `Dry until ${later(sp.next)}` : 'No rain for days', why);
@@ -499,8 +518,10 @@ async function run() {
       }
       S.pos = last; S.old = true;
     }
-    const [a] = await Promise.allSettled([loadRadar(), loadHours()]);
-    S.radarFail = a.status === 'rejected'; S.at = Date.now(); show();
+    const hours = loadHours().catch(() => {});
+    S.radarFail = !await loadRadar().then(() => true, () => false); S.at = Date.now();
+    if (S.covered && !S.radarFail) show();                                // the radar doesn't wait for the forecast
+    await hours; show();
   } finally { S.busy = false; document.body.classList.remove('busy'); }
 }
 addEventListener('hashchange', run); $('refresh').addEventListener('click', run); $('act').addEventListener('click', run);
