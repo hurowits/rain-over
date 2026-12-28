@@ -422,8 +422,8 @@ function show() {
     else if (r.wet && !S.m) say(`${raining.replace(/^./, c => c.toUpperCase())}, no clear end yet`, 'It isn’t moving enough on radar to time the end. Check again in 10 minutes.');
     else if (r.wet) say(`Still ${raining} at ${about(far)}`, `No gap on radar before then.${sp && sp.pause && sp.pause > far ? ` The hourly forecast has a break ${later(sp.pause)}.` : ''}`);
     else if (r.clearing) say(`${Rain} is clearing now`, 'The back edge is passing over you. Give it a few minutes.');
-    else if (r.next && r.next.chance >= .35) say(`Dry until about ${about(r.next.start.t)}`, `Then a ${strength(r.next.mm)} ${shower} is ${r.next.chance >= .6 ? 'likely' : 'possible'}, in ${inMin(r.next.start.t)}.`);
-    else if (r.next) say(`Probably dry until ${about(far)}`, `There is a small chance of a ${shower} around ${about(r.next.start.t)}.`);
+    else if (r.next && r.next.chance >= .35) say(`${Rain} ${r.next.chance >= .6 ? '' : 'possible '}around ${about(r.next.start.t)}`, `It’s dry now. A ${strength(r.next.mm)} ${shower} ${r.next.chance >= .6 ? 'will probably' : 'might'} reach you in ${inMin(r.next.start.t)}.`);
+    else if (r.next) say('Probably staying dry', `Small chance of a ${shower} around ${about(r.next.start.t)}. The radar can see ahead to about ${about(far)}.`);
     else say(`No ${Rain.toLowerCase()} heading your way`, `Nothing on radar looks set to reach you before ${about(far)}.`);
     const n = r.next;
     if (n) {
@@ -440,7 +440,7 @@ function show() {
     if (!sp) { sky('unknown'); $('status').textContent = 'No data'; $('more').hidden = true; $('act').hidden = false; return say('No weather data right now', `${S.covered ? 'Neither the radar nor the forecast answered.' : 'There is no radar where you are, and the forecast didn’t answer.'} Check your connection and try again.`); }
     sky(sp.wetNow ? 'wet' : 'dry');
     if (sp.wetNow) say(sp.pause ? `${Rain} eases ${later(sp.pause)}` : `${Rain} for the coming days`, why);
-    else say(sp.next ? `Dry until ${later(sp.next)}` : 'No rain for days', why);
+    else say(sp.next ? `${Rain} ${later(sp.next)}` : 'No rain for days', `${sp.next ? 'It should be dry until then. ' : ''}${why}`);
   }
   $('spellRow').hidden = !sp;
   if (sp) {
