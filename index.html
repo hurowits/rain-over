@@ -454,7 +454,7 @@ function strip(id, get, text, full, icon, cols = eight().map(airAt)) {
   $(id).append(list);
 }
 function fall(r, showers) {                         // how much, over the next 24 hours
-  const now = nowS(), day = (S.hours || []).filter(h => h.t > now && h.t < now + 25 * 3600).map(h => { const part = Math.min(1, (h.t - now) / 3600); return { from: Math.max(now, h.t - 3600), rate: h.mm, pile: h.snow, mm: h.mm * part, snow: h.snow * part }; });
+  const now = nowS(), day = (S.hours || []).filter(h => h.t > now && h.t <= now + 24 * 3600).map(h => { const part = Math.min(1, (h.t - now) / 3600); return { from: Math.max(now, h.t - 3600), rate: h.mm, pile: h.snow, mm: h.mm * part, snow: h.snow * part }; });
   $('fallRow').hidden = day.length < 24; if (day.length < 24) return;
   const sum = (a, k) => a.reduce((n, h) => n + h[k], 0), water = sum(day, 'mm'), cm = sum(day, 'snow'), wet = Math.max(0, water - cm / .7), white = cm >= .1, rain = wet >= .2;
   $('fallName').textContent = `${white ? rain ? 'Rain and snow' : 'Snow' : 'Rain'}, next 24 hours`;
@@ -462,9 +462,9 @@ function fall(r, showers) {                         // how much, over the next 2
   const top = day.reduce((a, b) => b.rate > a.rate ? b : a);
   const total = white ? cm < 1 ? 'A dusting.' : cm < 5 ? 'Enough to cover the ground.' : cm < 15 ? 'Enough to slow traffic.' : 'A lot of snow for one day.'
     : wet < 1 ? 'Barely enough to wet the ground.' : wet < 5 ? 'Enough for wet streets and small puddles.' : wet < 15 ? 'A properly wet day.' : wet < 50 ? 'A lot of rain for one day.' : 'Very heavy for one day. Check for flood warnings.';
-  put('fall', Cap([white && `${deep(cm)} of snow`, rain && `${depth(wet)}${white ? ' of rain' : ''}`].filter(Boolean).join(', ')), `${total} Heaviest ${top.from <= now ? 'this hour' : later(top.from)}, with ${top.pile > .03 ? deep(top.pile) : depth(top.rate)} in that hour.`);
-  const from = eight(), key = white && !rain ? 'snow' : 'mm', bins = from.map((t, i) => ({ t, n: sum(day.filter(h => h.from >= t && h.from < (from[i + 1] || t + 3 * 3600)), key) }));
-  strip('fall', b => b.n, n => { const v = INCH ? n / (key === 'snow' ? 2.54 : 25.4) : n; return v < (INCH ? .01 : .1) ? '0' : v < 1 ? v.toFixed(INCH ? 2 : 1).slice(INCH ? 1 : 0) : INCH ? v.toFixed(1) : Math.round(v); }, 6, null, bins);
+  put('fall', Cap([white && `${deep(cm)} of snow`, rain && `${depth(wet)}${white ? ' of rain' : ''}`].filter(Boolean).join(', ')), `${total} Heaviest ${top.from <= now ? 'this hour' : later(top.from)}, with ${top.pile > .03 ? deep(top.pile) : depth(top.rate)} in that hour.${white && rain ? ` The bars show ${cm / .7 >= wet ? 'snow' : 'rain and melted snow'} in ${INCH ? 'inches' : cm / .7 >= wet ? 'cm' : 'mm'}.` : ''}`);
+  const from = eight(), key = white && cm / .7 >= wet ? 'snow' : 'mm', bins = from.map((t, i) => ({ t, n: sum(day.filter(h => h.from >= t && h.from < (from[i + 1] || t + 3 * 3600)), key) }));
+  strip('fall', b => b.n, n => { const v = INCH ? n / (key === 'snow' ? 2.54 : 25.4) : n; return v < (INCH ? .01 : .1) ? '0' : v < 1 ? v.toFixed(INCH ? 2 : 1).slice(INCH ? 1 : 0) : v < 10 ? +v.toFixed(1) : Math.round(v); }, 6, null, bins);
 }
 function clouds() {
   const now = nowS(), w = airAt(now), hour = Math.ceil(now / 3600) * 3600, day = Array.from({ length: 24 }, (_, i) => airAt(hour + i * 3600)).filter(a => a && Number.isFinite(a.cloud));
