@@ -40,8 +40,8 @@ header{background:var(--field);color:var(--on);padding-block:calc(14px + env(saf
 h1{margin:10px 0 8px;font-size:clamp(38px,11.5vw,60px);line-height:1.02;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
 #sub{margin:0;font-size:18px;max-width:34em;text-wrap:pretty}
 #act{margin:16px 0 20px;min-height:48px;padding:0 22px;border:0;border-radius:24px;background:var(--on);color:var(--field);font-weight:700;cursor:pointer}
-.bars{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;height:84px;margin-top:22px;align-items:end}
-.bars i{display:block;background:var(--on);border-radius:3px 3px 0 0;min-height:3px;transition:height .4s}
+.bars{display:grid;grid-template-columns:repeat(60,1fr);gap:1px;height:84px;margin-top:22px;align-items:end}
+.bars i{display:block;background:var(--on);border-radius:2px 2px 0 0;min-height:3px;transition:height .4s}
 .ticks{display:flex;justify-content:space-between;font-size:13px;padding:6px 0 4px;font-variant-numeric:tabular-nums}
 .cap{margin:0;padding-bottom:16px;font-size:14px}
 [hidden]{display:none!important}
@@ -131,8 +131,11 @@ const Core = (() => {
   const N = 512, H = N / 2;              // window of radar pixels centred on you
   const WORLD = 512 * 128;               // RainViewer zoom 7, 512 px tiles
   const WET = 15;                        // dBZ that counts as rain reaching the ground
+  // A frame shows the rain as it was some minutes before the time on its label: 5 in Israel, and sometimes 10
+  // (checked against the Israeli radar's own clock on 28 and 29 Dec 2026). motion() finds which frames are extra late.
+  const LAG = 5, LATE = [0, 5];
   // Tuned on radar frames from 28 Dec 2026: position blur (km), speed error (share), fading (minutes), overall confidence.
-  const K = { blur: 1.4, drift: .2, fade: 300, trust: .95 };
+  const K = { blur: 1.4, drift: .2, fade: 300, trust: .95, jump: .01 };
 
   // RainViewer "Universal Blue": colours are linear between these dBZ anchors.
   const ANCHOR = [[15,0x88ddee],[20,0x00a3e0],[25,0x0077aa],[30,0x005588],[34,0x004768],[35,0xffee00],[40,0xffaa00],
@@ -212,28 +215,54 @@ const Core = (() => {
     return { x: x - R + (x > 0 && x < W - 1 ? sub(S[b - 1], S[b], S[b + 1]) : 0), y: y - R + (y > 0 && y < W - 1 ? sub(S[b - W], S[b], S[b + W]) : 0), q: S[b] };
   }
 
-  // One velocity for the area (px per minute), from all consecutive frame pairs together.
+  // One velocity for the area (px per minute), from all consecutive frame pairs together. Some frames are older than
+  // the others, so the rain seems to jump and then stall. The best steady track shows which ones, and by how many minutes.
   function motion(frames, km) {
-    const M = N / 2, R = Math.min(40, Math.ceil(130 / 6 / (2 * km))), soft = frames.map(f => soften(f.d)), sum = new Float32Array((2 * R + 1) ** 2), pairs = [];
-    let weight = 0;
-    for (let k = frames.length - 1, w = 1; k > 0; k--, w *= .8) {
-      const dt = (frames[k].t - frames[k - 1].t) / 60;
-      if (Math.abs(dt - 10) > 1.5) continue;
-      const S = match(soft[k - 1], soft[k], M, R);
-      if (!S) continue;
-      for (let i = 0; i < S.length; i++) sum[i] += w * S[i];
-      weight += w; pairs.push([peak(S, R), w]);
+    const M = N / 2, R = Math.min(48, Math.ceil(130 / 4 / (2 * km))), W = 2 * R + 1, soft = frames.map(f => soften(f.d)), pairs = [];
+    for (let k = 1, n = frames.length; k < n; k++) {
+      const dt = (frames[k].t - frames[k - 1].t) / 60, S = Math.abs(dt - 10) > 1.5 ? null : match(soft[k - 1], soft[k], M, R);
+      pairs.push(S && { S, w: Math.pow(.8, n - 1 - k), dt });
     }
+    const good = pairs.filter(Boolean), weight = good.reduce((s, q) => s + q.w, 0);
     if (!weight) return null;
-    for (let i = 0; i < sum.length; i++) sum[i] /= weight;
-    const p = peak(sum, R), f = 2 / 10;                       // half-res px per 10 min -> px per min
-    if (p.q < .3) return null;
-    let e = 0, ew = 0;
-    for (const [q, w] of pairs) { const r = Math.min(6, Math.hypot(q.x - p.x, q.y - p.y)); e += w * r * r; ew += w; }
-    const vx = p.x * f, vy = p.y * f, speed = Math.hypot(vx, vy);
-    const sigma = Math.max(K.drift * speed, 4 / 60 / km, .6 * Math.sqrt(e / ew) * f);
-    return { vx, vy, speed, sigma, q: p.q, kmh: speed * 60 * km, bearing: (Math.atan2(vx, -vy) * 180 / Math.PI + 360) % 360 };
+    const at = (S, x, y) => {
+      if (Math.abs(x) >= R || Math.abs(y) >= R) return 0;
+      const a = Math.floor(x), b = Math.floor(y), f = x - a, g = y - b, i = (b + R) * W + a + R;
+      return (S[i] * (1 - f) + S[i + 1] * f) * (1 - g) + (S[i + W] * (1 - f) + S[i + W + 1] * f) * g;
+    };
+    // For one velocity: the most likely extra age of every frame, and how well everything then fits.
+    const fit = (vx, vy, path) => {
+      let best = LATE.map(() => 0); const from = [];
+      for (const q of pairs) {
+        const next = LATE.map(() => -1e9), f = [];
+        for (let j = 0; j < LATE.length; j++) for (let i = 0; i < LATE.length; i++) {
+          const dt = q ? q.dt + LATE[i] - LATE[j] : 0, v = best[i] - (i !== j) * K.jump - LATE[j] * K.jump / 5 + (q ? q.w * at(q.S, vx * dt, vy * dt) : 0);
+          if (v > next[j]) { next[j] = v; f[j] = i; }
+        }
+        best = next; from.push(f);
+      }
+      let j = best.indexOf(Math.max(...best)); const score = best[j];
+      if (!path) return score;
+      const late = [j]; for (let k = from.length - 1; k >= 0; k--) late.unshift(j = from[k][j]);
+      const low = Math.min(...late); return late.map(e => LATE[e] - LATE[low]);
+    };
+    let b = { s: -1, x: 0, y: 0 };
+    const look = (x, y) => { const s = fit(x, y); if (s > b.s) b = { s, x, y }; }, top = R / 13;
+    for (let y = -top; y <= top; y += .1) for (let x = -top; x <= top; x += .1) if (Math.hypot(x, y) <= top) look(x, y);
+    for (const h of [.05, .025]) { const c = b; for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) look(c.x + u * h, c.y + v * h); }
+    const late = fit(b.x, b.y, true); let q = 0, e = 0;
+    pairs.forEach((g, k) => {
+      if (!g) return;
+      const dt = g.dt + late[k] - late[k + 1], p = peak(g.S, R), r = Math.min(6, Math.hypot(p.x - b.x * dt, p.y - b.y * dt)) / dt;
+      q += g.w * at(g.S, b.x * dt, b.y * dt); e += g.w * r * r;
+    });
+    if (q / weight < .3) return null;
+    const vx = 2 * b.x, vy = 2 * b.y, speed = Math.hypot(vx, vy);        // half-res px -> px
+    const sigma = Math.max(K.drift * speed, 4 / 60 / km, 1.2 * Math.sqrt(e / weight));
+    return { vx, vy, speed, sigma, late, q: q / weight, kmh: speed * 60 * km, bearing: (Math.atan2(vx, -vy) * 180 / Math.PI + 360) % 360 };
   }
+  // The same frames, each with the time its rain was really measured.
+  const timed = (frames, m) => frames.map((f, k) => ({ ...f, t: f.t - 60 * (LAG + (m ? m.late[k] : 0)) }));
 
   // Is this spot inside radar coverage? (The mask has hairlines between radars, so look at a small patch.)
   function sees(cover, x, y) {
@@ -307,7 +336,7 @@ const Core = (() => {
     const first = h.findIndex(wet), pause = h.findIndex((q, i) => i + 2 < h.length && !wet(q) && !wet(h[i + 1]) && !wet(h[i + 2]));
     return { dry: last < 0, end: last < 0 ? null : h[last].t, sure: h.length - 1 - last >= 24, pause: pause < 0 ? null : h[pause].t - 3600, next: first < 0 ? null : h[first].t - 3600, wetNow: wet(h[0]), cold: flaky(h[0]), nextCold: first >= 0 && flaky(h[first]) };
   }
-  return { N, H, WORLD, WET, K, dbz, decode, clean, motion, outlook, read, sees, nearest, spell, px, py, kmPerPx };
+  return { N, H, WORLD, WET, K, dbz, decode, clean, motion, timed, outlook, read, sees, nearest, spell, px, py, kmPerPx };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 </script>
@@ -373,7 +402,7 @@ async function loadRadar() {
   }));
   S.tiles = fresh; S.frames = [...fresh.values()].sort((a, b) => a.t - b.t);
   if (!S.frames.length || nowS() - S.frames.at(-1).t > 45 * 60) throw new Error('stale');
-  S.km = Core.kmPerPx(S.pos.lat); S.m = Core.motion(S.frames, S.km);
+  S.last = S.frames.at(-1).t; S.km = Core.kmPerPx(S.pos.lat); S.m = Core.motion(S.frames, S.km); S.frames = Core.timed(S.frames, S.m);
 }
 async function json(url, more) {                    // give up after 8 seconds
   const c = new AbortController(), t = setTimeout(() => c.abort(), 8000);
@@ -546,7 +575,7 @@ function show() {
   $('nextRow').hidden = !radar;
   if (radar) {
     const T = S.frames.at(-1).t, far = r.horizon;
-    $('status').textContent = [r.wet ? `${Cap(strength(list[0].mm, cold))} ${Rain.toLowerCase()} now${cold ? '' : `, ${INCH ? `${(list[0].mm / 25.4).toFixed(2)} in/h` : list[0].mm < 1 ? 'under 1 mm/h' : `${Math.round(list[0].mm)} mm/h`}`}` : r.clearing ? 'Edge of a shower' : 'Dry now', place, `radar ${clock(T)}`].filter(Boolean).join(' · ');
+    $('status').textContent = [r.wet ? `${Cap(strength(list[0].mm, cold))} ${Rain.toLowerCase()} now${cold ? '' : `, ${INCH ? `${(list[0].mm / 25.4).toFixed(2)} in/h` : list[0].mm < 1 ? 'under 1 mm/h' : `${Math.round(list[0].mm)} mm/h`}`}` : r.clearing ? 'Edge of a shower' : 'Dry now', place, `radar scan ${clock(T)}`].filter(Boolean).join(' · ');
     sky(r.wet ? 'wet' : 'dry');
     const gap = Core.nearest(S.frames.at(-1), S.km), calm = !S.m && gap > 40;
     if (calm) say(`No ${Rain.toLowerCase()} near you`, gap === Infinity ? `Nothing on radar within ${far10(Core.H * S.km)}.` : `The closest on radar is about ${far10(gap)} away.`);
@@ -585,7 +614,7 @@ function show() {
 }
 function bars(list) {
   const b = [];
-  for (let i = 0; i < 24; i++) { const a = list.slice(i * 5, i * 5 + 5); b.push(a.length ? a.reduce((s, q) => s + q.c, 0) / a.length : null); }
+  for (let i = 0; i < 60; i++) { const a = list.slice(i * 2, i * 2 + 2); b.push(a.length ? a.reduce((s, q) => s + q.c, 0) / a.length : null); }
   $('bars').replaceChildren(...b.map(p => { const e = document.createElement('i'); if (p === null) e.style.opacity = .25; else { e.style.height = Math.max(4, p * 100) + '%'; e.style.opacity = p < .3 ? .45 : 1; } return e; }));
   $('ticks').replaceChildren(...[0, 30, 60, 90, 120].map(m => { const e = document.createElement('span'); e.textContent = m ? clock(list[0].t + m * 60) : 'Now'; return e; }));
 }
@@ -660,7 +689,7 @@ async function run() {
 }
 addEventListener('hashchange', run); $('refresh').addEventListener('click', run); $('act').addEventListener('click', run);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - S.at > 60000) run(); });
-setInterval(() => { if (document.hidden) return; if (Date.now() - S.at > 180000) run(); else if (!S.playing && !S.busy && S.at && +$('time').value === 0) show(); }, 30000);
+setInterval(() => { if (document.hidden) return; if (Date.now() - S.at > (S.last && nowS() - S.last > 620 ? 60000 : 180000)) run(); else if (!S.playing && !S.busy && S.at && +$('time').value === 0) show(); }, 30000);
 run();
 }
 </script>
