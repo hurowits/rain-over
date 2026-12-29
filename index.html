@@ -63,11 +63,16 @@ h1{margin:10px 0 8px;font-size:clamp(38px,11.5vw,60px);line-height:1.02;font-wei
 </header>
 
 <style>
-#map{position:relative;height:min(50vh,440px);min-height:300px;overflow:hidden;background:var(--sea)}
+#map{touch-action:pan-y;user-select:none;-webkit-user-select:none;position:relative;height:min(50vh,440px);min-height:300px;overflow:hidden;background:var(--sea)}
 #map canvas{position:absolute;inset:0;width:100%;height:100%}
 #base{filter:saturate(.35) contrast(.9) brightness(1.06)}
 @media (prefers-color-scheme:dark){#base{filter:invert(1) hue-rotate(180deg) saturate(.3) brightness(.75) contrast(.9)}}
 #osm{position:absolute;right:0;top:0;padding:2px 8px;font-size:13px;background:var(--bg);color:var(--ink)}
+#map.free{touch-action:none;cursor:grab}
+#zoom{position:absolute;right:12px;bottom:12px;display:grid;gap:8px}
+#zoom button{width:44px;height:44px;border:0;border-radius:50%;background:var(--bg);color:var(--ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 5px rgb(0 0 0/.35)}
+#zoom button:disabled{color:var(--soft);opacity:.6}
+#zoom svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
 .play{display:flex;align-items:center;gap:12px;padding-block:12px 0}
 #play{flex:none;width:48px;height:48px;border:0;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;cursor:pointer}
 #play svg{width:20px;height:20px}
@@ -77,11 +82,14 @@ h1{margin:10px 0 8px;font-size:clamp(38px,11.5vw,60px);line-height:1.02;font-wei
 .how{margin:6px 0 0;color:var(--soft);font-size:15px}
 </style>
 <section id="radar" hidden aria-label="Radar map">
-  <div id="map"><canvas id="base"></canvas><canvas id="rain"></canvas><a id="osm" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></div>
+  <div id="map"><canvas id="base"></canvas><canvas id="rain"></canvas><a id="osm" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
+    <div id="zoom"><button id="home" hidden aria-label="Back to the normal view"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5"/><path d="M10 1.5V5M10 15v3.5M1.5 10H5M15 10h3.5"/></svg></button>
+      <button id="in" aria-label="Zoom in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button><button id="out" aria-label="Zoom out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14"/></svg></button></div></div>
   <div class="wrap">
     <div class="play"><button id="play" aria-label="Play the radar"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path id="playicon" d="M5 2.5v15l12-7.5z"/></svg></button>
       <span id="when">Now</span><input id="time" type="range" min="-40" max="90" step="2" value="0" aria-label="Radar time, minutes from now"></div>
     <p class="how" id="how"></p>
+    <p class="how" id="fine" hidden>Zooming in shows the streets and closer minute marks. The rain itself gets no finer, because radar measures it in blocks of roughly half a kilometer to a kilometer.</p>
   </div>
 </section>
 
@@ -374,15 +382,31 @@ async function windowOf(make, X, Y) {               // the N x N pixels centred 
   await Promise.all(jobs);
   return g.getImageData(0, 0, N, N).data;
 }
-function paint(d) {                                 // decoded frame -> see-through picture for the map
-  const { N } = Core, c = document.createElement('canvas'); c.width = c.height = N;
-  const g = c.getContext('2d'), im = g.createImageData(N, N), o = im.data;
-  for (let i = 0, j = 0; i < d.length; i++, j += 4) {
-    const v = d[i]; if (v < Core.WET) continue;
-    const k = v < 20 ? [90, 190, 245, 170] : v < 28 ? [35, 135, 235, 205] : v < 36 ? [20, 75, 200, 220] : v < 45 ? [120, 30, 170, 230] : [225, 20, 95, 240];
-    o[j] = k[0]; o[j + 1] = k[1]; o[j + 2] = k[2]; o[j + 3] = k[3];
+const pane = document.createElement('canvas');
+function paint(d, V, ox, oy) {                       // rain for the visible part of the map, with smooth outlines at any zoom
+  const { N, WET } = Core, q = Math.min(1.5, devicePixelRatio || 1, Math.sqrt(4e5 / (V.w * V.h))), w = Math.round(V.w * q), h = Math.round(V.h * q);
+  if (pane.width !== w || pane.height !== h) { pane.width = w; pane.height = h; }
+  // Each screen pixel blends the three nearest radar pixels in each direction.
+  const mix = (n, from) => { const at = new Int32Array(n), k = new Float32Array(3 * n); for (let i = 0; i < n; i++) { const p = ((i + .5) / q - from) / V.s, c = Math.floor(p), f = p - c - .5; at[i] = c; k[3 * i] = (.5 - f) ** 2 / 2; k[3 * i + 1] = .75 - f * f; k[3 * i + 2] = (.5 + f) ** 2 / 2; } return [at, k]; };
+  const [cx, kx] = mix(w, ox), [cy, ky] = mix(h, oy), rows = new Map(), none = [new Float32Array(w), new Float32Array(w)];
+  const row = r => {
+    if (r < 0 || r >= N) return none;
+    let e = rows.get(r); if (e) return e;
+    e = [new Float32Array(w), new Float32Array(w)]; rows.set(r, e);
+    for (let i = 0; i < w; i++) for (let j = 0; j < 3; j++) { const c = cx[i] + j - 1, v = c < 0 || c >= N ? 0 : d[r * N + c]; if (v >= WET) { e[0][i] += kx[3 * i + j]; e[1][i] += kx[3 * i + j] * v; } }
+    return e;
+  };
+  const g = pane.getContext('2d'), im = g.createImageData(w, h), o = im.data, edge = Math.max(1, 1.2 * V.s * q);
+  for (let y = 0; y < h; y++) {
+    const A = row(cy[y] - 1), B = row(cy[y]), C = row(cy[y] + 1), a = ky[3 * y], b = ky[3 * y + 1], c = ky[3 * y + 2];
+    for (let x = 0; x < w; x++) {
+      const m = a * A[0][x] + b * B[0][x] + c * C[0][x], on = Math.min(1, (m - .5) * edge + .5); if (m === 0 || on <= 0) continue;
+      const v = (a * A[1][x] + b * B[1][x] + c * C[1][x]) / m, j = 4 * (y * w + x);
+      const k = v < 20 ? [90, 190, 245, 170] : v < 28 ? [35, 135, 235, 205] : v < 36 ? [20, 75, 200, 220] : v < 45 ? [120, 30, 170, 230] : [225, 20, 95, 240];
+      o[j] = k[0]; o[j + 1] = k[1]; o[j + 2] = k[2]; o[j + 3] = k[3] * on;
+    }
   }
-  g.putImageData(im, 0, 0); return c;
+  g.putImageData(im, 0, 0); return pane;
 }
 async function loadRadar() {
   const { px, py } = Core, X = px(S.pos.lon), Y = py(S.pos.lat), here = Math.round(X) + ',' + Math.round(Y);
@@ -397,7 +421,7 @@ async function loadRadar() {
     if (hit) return fresh.set(f.path, hit);
     try {
       const d = Core.clean(Core.decode(await windowOf((x, y) => `${list.host}${f.path}/512/7/${x}/${y}/2/0_0.png`, X, Y), new Uint8Array(Core.N * Core.N)));
-      fresh.set(f.path, { t: f.time, d, img: paint(d) });
+      fresh.set(f.path, { t: f.time, d });
     } catch {}
   }));
   S.tiles = fresh; S.frames = [...fresh.values()].sort((a, b) => a.t - b.t);
@@ -625,38 +649,74 @@ function view() {
   const el = $('map'), w = el.clientWidth, h = el.clientHeight, v = S.m && S.m.kmh > 8 ? S.m : null;
   const need = v ? v.speed * 70 : 80;                                     // show about 70 minutes of approach
   const s = Math.max(.9, Math.min(3, .72 * Math.min(w / Math.max(.35, v ? Math.abs(v.vx) / v.speed : 1), h / Math.max(.35, v ? Math.abs(v.vy) / v.speed : 1)) / need));
+  if (S.look) return { w, h, v, ...S.look };                               // you zoomed or moved the map
   return { w, h, s, v, ux: w / 2 + (v ? v.vx / v.speed * w * .3 : 0), uy: h / 2 + (v ? v.vy / v.speed * h * .28 : 0) };
 }
 function fit(c, w, h) { const d = Math.min(3, devicePixelRatio || 1); if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); } const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); return g; }
 function base(V) {
-  const z = Math.max(5, Math.min(11, Math.round(8 + Math.log2(V.s)))), n = 2 ** z, size = Core.WORLD / n, X = Core.px(S.pos.lon), Y = Core.py(S.pos.lat);
+  const z = Math.max(5, Math.min(14, Math.round(8 + Math.log2(V.s)))), n = 2 ** z, size = Core.WORLD / n, X = Core.px(S.pos.lon), Y = Core.py(S.pos.lat);
   const g = fit($('base'), V.w, V.h), L = X - V.ux / V.s, T = Y - V.uy / V.s;
   for (let y = Math.floor(T / size); y * size < T + V.h / V.s; y++) for (let x = Math.floor(L / size); x * size < L + V.w / V.s; x++) {
     if (y < 0 || y >= n) continue;
-    const k = `${z}/${(x % n + n) % n}/${y}`; let i = osm.get(k);
-    if (!i) { i = new Image(); i.onload = () => { cancelAnimationFrame(base.q); base.q = requestAnimationFrame(() => base(view())); }; i.src = `https://tile.openstreetmap.org/${k}.png`; osm.set(k, i); }
-    if (i.complete && i.naturalWidth) g.drawImage(i, (x * size - L) * V.s, (y * size - T) * V.s, size * V.s + .5, size * V.s + .5);
+    const wx = (x % n + n) % n, k = `${z}/${wx}/${y}`, have = q => { const i = osm.get(q); return i && i.complete && i.naturalWidth ? i : null; };
+    if (!osm.has(k) && !grip) { const i = new Image(); i.onload = () => { cancelAnimationFrame(base.q); base.q = requestAnimationFrame(() => base(view())); }; i.src = `https://tile.openstreetmap.org/${k}.png`; osm.set(k, i); if (osm.size > 300) osm.delete(osm.keys().next().value); }
+    for (let up = 0; up < 6 && up <= z; up++) {                             // until the sharp tile is here, enlarge a coarser one
+      const i = have(`${z - up}/${wx >> up}/${y >> up}`), c = 256 / 2 ** up; if (!i) continue;
+      g.drawImage(i, wx % 2 ** up * c, y % 2 ** up * c, c, c, (x * size - L) * V.s, (y * size - T) * V.s, size * V.s + .5, size * V.s + .5); break;
+    }
   }
 }
 function rain(V) {
-  const g = fit($('rain'), V.w, V.h), min = +$('time').value, t = nowS() + min * 60, { N, H } = Core;
+  const g = fit($('rain'), V.w, V.h), min = +$('time').value, t = nowS() + min * 60, { H } = Core;
   const f = S.frames.filter(q => q.t <= t).at(-1) || S.frames[0], dt = Math.max(0, (t - f.t) / 60), mv = S.m || { vx: 0, vy: 0 };
-  g.imageSmoothingEnabled = true;
+  const X = Core.px(S.pos.lon), Y = Core.py(S.pos.lat);                     // the radar window starts on a whole pixel, you don't
   g.globalAlpha = Math.max(.45, 1 - Math.max(0, min) / 160);
-  g.drawImage(f.img, V.ux + (mv.vx * dt - H) * V.s, V.uy + (mv.vy * dt - H) * V.s, N * V.s, N * V.s);
+  g.drawImage(paint(f.d, V, V.ux + (Math.round(X) - X + mv.vx * dt - H) * V.s, V.uy + (Math.round(Y) - Y + mv.vy * dt - H) * V.s), 0, 0, V.w, V.h);
   g.globalAlpha = 1;
   const css = getComputedStyle(document.body), ink = css.color, bg = css.backgroundColor;
   if (V.v && min === 0) {                                               // the approach line with minute marks
-    const dx = -V.v.vx * V.s, dy = -V.v.vy * V.s, nx = -dy / Math.hypot(dx, dy), ny = dx / Math.hypot(dx, dy);
-    for (const [c, w] of [[bg, 6], [ink, 2.5]]) { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(V.ux, V.uy); g.lineTo(V.ux + dx * 62, V.uy + dy * 62); for (const m of [15, 30, 45, 60]) { g.moveTo(V.ux + dx * m - nx * 7, V.uy + dy * m - ny * 7); g.lineTo(V.ux + dx * m + nx * 7, V.uy + dy * m + ny * 7); } g.stroke(); }
+    const dx = -V.v.vx * V.s, dy = -V.v.vy * V.s, per = Math.hypot(dx, dy), nx = -dy / per, ny = dx / per, step = [1, 2, 5, 10, 15].find(q => q * per >= 44) || 15;
+    const marks = Array.from({ length: 60 / step }, (_, i) => (i + 1) * step).filter(m => { const x = V.ux + dx * m, y = V.uy + dy * m; return x > 14 && y > 14 && x < V.w - 14 && y < V.h - 14; });
+    for (const [c, w] of [[bg, 6], [ink, 2.5]]) { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(V.ux, V.uy); g.lineTo(V.ux + dx * 62, V.uy + dy * 62); for (const m of marks) { g.moveTo(V.ux + dx * m - nx * 7, V.uy + dy * m - ny * 7); g.lineTo(V.ux + dx * m + nx * 7, V.uy + dy * m + ny * 7); } g.stroke(); }
     g.font = '700 14px ' + css.fontFamily; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = bg; g.fillStyle = ink;
     const side = ny > 0 || (ny === 0 && nx > 0) ? 1 : -1;
-    for (const m of [15, 30, 45, 60]) { const x = V.ux + dx * m + nx * side * 21, y = V.uy + dy * m + ny * side * 21, l = m === 60 ? '60 min' : String(m); g.strokeText(l, x, y); g.fillText(l, x, y); }
+    for (const m of marks) { const x = V.ux + dx * m + nx * side * 21, y = V.uy + dy * m + ny * side * 21, l = m === marks.at(-1) ? m + ' min' : String(m); g.strokeText(l, x, y); g.fillText(l, x, y); }
   }
   g.beginPath(); g.arc(V.ux, V.uy, 9, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(V.ux, V.uy, 6, 0, 7); g.fillStyle = '#ff2d6f'; g.fill();
   const w = $('when'); w.textContent = min ? clock(t) : 'Now'; const sm = document.createElement('small'); sm.textContent = min > 0 ? 'predicted' : min < 0 ? 'radar' : clock(t); w.append(sm);
 }
-function map() { if ($('radar').hidden || !S.frames.length) return; const V = view(); base(V); rain(V); }
+function map() { if ($('radar').hidden || !S.frames.length) return; const V = view(); base(V); rain(V); $('map').classList.toggle('free', !!S.look); $('home').hidden = !S.look; $('in').disabled = V.s >= NEAR; $('out').disabled = V.s <= FAR; $('fine').hidden = V.s < 8; }
+const FAR = .75, NEAR = 64;                                                 // screen pixels per radar pixel; the closest view is about 3 km wide
+let grip = null;
+function look(s, ux, uy) {                                                  // keep the middle of the map inside the loaded radar
+  const { w, h } = view(), far = Core.H * s, near = (v, m) => Math.max(m - far, Math.min(m + far, v));
+  S.look = { s, ux: near(ux, w / 2), uy: near(uy, h / 2) }; cancelAnimationFrame(look.q); look.q = requestAnimationFrame(map);
+}
+const halt = () => { cancelAnimationFrame(glide.q); cancelAnimationFrame(look.q); glide.goal = 0; };
+const grab = p => { const { s, ux, uy } = view(); halt(); grip = { ...p, s, ux, uy }; };
+const pull = p => { const s = Math.max(FAR, Math.min(NEAR, grip.s * (p.d && grip.d ? p.d / grip.d : 1))), k = s / grip.s; look(s, p.x + (grip.ux - grip.x) * k, p.y + (grip.uy - grip.y) * k); };
+const drop = () => { if (grip) { grip = null; map(); } };
+function glide(k) {                                                         // the buttons: zoom around you, or around the middle if you are out of view
+  const V = view(), goal = glide.goal = Math.max(FAR, Math.min(NEAR, (glide.goal || V.s) * k)), to = goal / V.s, t0 = performance.now(), on = V.ux > 0 && V.uy > 0 && V.ux < V.w && V.uy < V.h, x = on ? V.ux : V.w / 2, y = on ? V.uy : V.h / 2;
+  const time = matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 200;
+  cancelAnimationFrame(glide.q);
+  const go = t => { const f = time ? Math.max(0, Math.min(1, (t - t0) / time)) : 1, q = to ** f; look(V.s * q, x + (V.ux - x) * q, y + (V.uy - y) * q); if (f < 1) glide.q = requestAnimationFrame(go); else glide.goal = 0; };
+  go(t0);
+}
+{
+  const el = $('map'), spot = e => { const r = el.getBoundingClientRect(), a = e.touches ? e.touches[0] : e, b = (e.touches && e.touches[1]) || a; return { x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top, d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) }; };
+  const mine = e => !e.target.closest('button,a') && (e.touches.length > 1 || S.look);   // one finger scrolls the page until you zoom
+  const start = e => { grip = null; if (e.touches.length && mine(e)) grab(spot(e)); else if (!e.touches.length) map(); };
+  el.addEventListener('touchstart', start, { passive: true });
+  el.addEventListener('touchmove', e => { if (grip && e.cancelable) { e.preventDefault(); pull(spot(e)); } }, { passive: false });
+  el.addEventListener('touchend', start); el.addEventListener('touchcancel', start);
+  el.addEventListener('gesturestart', e => e.preventDefault());
+  el.addEventListener('mousedown', e => { if (!e.button && !e.target.closest('button,a')) { e.preventDefault(); grab(spot(e)); } });
+  addEventListener('mousemove', e => { if (grip && e.buttons) pull(spot(e)); }); addEventListener('mouseup', drop);
+  el.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); grab({ ...spot(e), d: 1 }); pull({ ...spot(e), d: Math.exp(-e.deltaY / 100) }); drop(); }, { passive: false });
+  $('in').addEventListener('click', () => glide(2)); $('out').addEventListener('click', () => glide(.5));
+  $('home').addEventListener('click', () => { halt(); S.look = null; map(); });
+}
 function stop() { clearInterval(S.playing); S.playing = 0; $('playicon').setAttribute('d', 'M5 2.5v15l12-7.5z'); $('play').setAttribute('aria-label', 'Play the radar'); }
 $('play').addEventListener('click', () => {
   if (S.playing) return stop();
@@ -687,7 +747,7 @@ async function run() {
     await hours; show();
   } finally { S.busy = false; document.body.classList.remove('busy'); }
 }
-addEventListener('hashchange', run); $('refresh').addEventListener('click', run); $('act').addEventListener('click', run);
+addEventListener('hashchange', () => { halt(); S.look = null; run(); }); $('refresh').addEventListener('click', run); $('act').addEventListener('click', run);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - S.at > 60000) run(); });
 setInterval(() => { if (document.hidden) return; if (Date.now() - S.at > (S.last && nowS() - S.last > 620 ? 60000 : 180000)) run(); else if (!S.playing && !S.busy && S.at && +$('time').value === 0) show(); }, 30000);
 run();
