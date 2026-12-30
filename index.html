@@ -39,11 +39,12 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 #scan{display:block;font-size:14px;line-height:1.2}
 .round{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:rgb(255 255 255/.18);color:#fff;display:grid;place-items:center}
 .round svg{width:22px;height:22px}
-#refresh{margin-left:auto}
+.top>div{margin-inline-end:auto}
 .busy #refresh svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-#back{margin-left:auto;min-height:44px;padding:0 16px;border:0;border-radius:22px;background:#fff;color:#12233f;font-weight:700;font-size:15px}
-#back:not([hidden])+#refresh{margin-left:0}
+#back{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:#fff;color:#12233f;font-weight:700;font-size:15px}
+#lang{font-weight:700}
+#back:not([hidden])+#lang{display:none}
 #now{display:flex;align-items:center;gap:14px;margin-top:6px}
 #temp{font-size:80px;font-weight:600;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 #cond{font-size:19px;font-weight:700;line-height:1.25}
@@ -61,10 +62,10 @@ h1{margin:12px 0 6px;font-size:clamp(30px,8.8vw,46px);line-height:1.06;font-weig
 
 .graph{position:relative;height:112px;margin-top:14px;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:ew-resize;border-bottom:2px solid var(--line)}
 .graph svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.graph p{position:absolute;inset:0;margin:0 0 0 12px;display:grid;place-items:center;text-align:center;line-height:1.2;color:var(--soft);font-weight:600;pointer-events:none}
-#blind{position:absolute;inset:0 0 0 auto;display:grid;place-items:center;overflow:hidden;font-size:14px;line-height:1.25;text-align:center;color:var(--soft);background:repeating-linear-gradient(135deg,var(--line) 0 2px,transparent 2px 9px)}
+.graph p{position:absolute;inset:0;margin:0;margin-inline-start:12px;display:grid;place-items:center;text-align:center;line-height:1.2;color:var(--soft);font-weight:600;pointer-events:none}
+#blind{position:absolute;inset-block:0;inset-inline-end:0;display:grid;place-items:center;overflow:hidden;font-size:14px;line-height:1.25;text-align:center;color:var(--soft);background:repeating-linear-gradient(135deg,var(--line) 0 2px,transparent 2px 9px)}
 #blind b{padding:2px 6px;border-radius:8px;background:var(--card);font-weight:600}
-#half{position:absolute;right:0;bottom:calc(50% + 1px);font-size:13px;color:var(--soft)}
+#half{position:absolute;inset-inline-end:0;bottom:calc(50% + 1px);font-size:13px;color:var(--soft)}
 #peek{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
 #peek:focus-visible~#mark i{outline:3px solid var(--you);outline-offset:2px}
 #mark{position:absolute;top:0;bottom:-2px;left:0;width:2px;background:var(--ink);pointer-events:none}
@@ -120,9 +121,11 @@ h1{margin:12px 0 6px;font-size:clamp(30px,8.8vw,46px);line-height:1.06;font-weig
 #days li{display:grid;grid-template-columns:3em 40px 3.5em 2em 1fr 2em;align-items:center;gap:6px;min-height:52px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
 #days .ic{width:38px;height:38px}
 #days small{font-size:14px;font-weight:600;color:var(--wet)}
-#days em{font-style:normal;color:var(--soft);text-align:right}
+#days em{font-style:normal;color:var(--soft);text-align:end}
 #days i{position:relative;height:8px;border-radius:4px;background:var(--bg)}
 #days i::after{content:"";position:absolute;inset:0 var(--r) 0 var(--l);border-radius:4px;background:linear-gradient(90deg,#5fb4f5,#ffc23c 70%,#ff8a4a);background-size:var(--w) 100%;background-position:var(--x) 0}
+svg,#map,.play{direction:ltr}
+[dir=rtl] :is(#curve,.key i,#days i,.flip){transform:scaleX(-1)}   /* in Hebrew, time and temperature run from right to left */
 footer{padding-block:18px calc(28px + env(safe-area-inset-bottom));font-size:14px;color:var(--soft)}
 footer p{margin:0 0 10px}
 footer a{color:inherit;display:inline-block;padding-block:4px}
@@ -158,6 +161,7 @@ summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:p
   <div class="wrap" id="hero">
     <div class="top"><div><span id="status" role="status">Finding you…</span><span id="scan"></span></div>
       <button id="back" hidden>Back to now</button>
+      <button class="round" id="lang"></button>
       <button class="round" id="refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-.6 4.5"/><path d="M20.5 4.5V11H14"/></svg></button></div>
     <div id="now" hidden><span id="temp"></span><span id="cond"></span></div>
     <h1 id="head">Checking the radar</h1>
@@ -427,10 +431,86 @@ if (typeof module !== 'undefined') module.exports = Core;
 {
 const $ = id => document.getElementById(id), root = document.documentElement;
 const API = 'https://api.rainviewer.com/public/weather-maps.json', FRAMES = 6;
-const clock = s => new Date(s * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const clock = s => new Date(s * 1000).toLocaleTimeString(HEB ? 'he-IL' : [], { hour: 'numeric', minute: '2-digit' });
 const nowS = () => Date.now() / 1000;
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const S = { pos: null, old: false, frames: [], tiles: new Map(), m: null, km: .5, covered: true, hours: null, busy: false, at: 0, radarFail: false, playing: 0 };
+
+/* ---------- English and Hebrew ---------- */
+let HEB = false;
+const HE = {                                       // English text: Hebrew. {} marks a value; … means "and so on", for long texts
+  'Finding you…': 'מאתרים אותך…', 'Back to now': 'חזרה לעכשיו', 'Refresh': 'רענון', 'Try again': 'לנסות שוב', 'Checking the radar': 'בודקים את המכ״ם',
+  'Allow location when your…': 'אם הטלפון מבקש גישה למיקום, כדאי לאשר, כדי שהתחזית תתאים למקום שלך.',
+  'Next 24 hours': '24 השעות הקרובות', 'Rain radar': 'מכ״ם גשם', 'Radar map': 'מפת מכ״ם', 'Look ahead, minutes from now': 'מבט קדימה, בדקות מעכשיו', 'Radar time, minutes from now': 'זמן המכ״ם, בדקות מעכשיו',
+  'Zoom in': 'הגדלה', 'Zoom out': 'הקטנה', 'Back to the normal view': 'חזרה לתצוגה הרגילה', 'Play the radar': 'הפעלת המכ״ם', 'Pause the radar': 'עצירת המכ״ם',
+  'Zooming in shows the str…': 'בהגדלה רואים רחובות וסימוני דקות צפופים יותר. הגשם עצמו לא נעשה מפורט יותר, כי המכ״ם מודד אותו במשבצות של חצי קילומטר עד קילומטר בערך.',
+  'What to wear': 'מה ללבוש', 'Wind': 'רוח', 'Sun': 'שמש', 'Moon': 'ירח', 'Clouds, next 24 hours': 'עננים ב־24 השעות הקרובות', 'Next snow': 'השלג הבא', 'Coming days': 'הימים הקרובים',
+  'Weather data by RainViewer': 'נתוני מזג האוויר: RainViewer', '. Forecast by': '. תחזית:', 'or': 'או', 'Official weather warnings (WMO)': 'אזהרות מזג אוויר רשמיות (WMO)', 'Israel Meteorological Service radar': 'המכ״ם של השירות המטאורולוגי',
+  'How it works, and your privacy': 'איך זה עובד, ומה עם הפרטיות',
+  'The next 2 hours are an …': 'התחזית לשעתיים הקרובות היא הערכה: האפליקציה מזיזה את הגשם שכבר נראה במכ״ם לאורך המסלול הנוכחי שלו, ולכן ממטרים שנוצרים או מתפוגגים בדרך ישבשו אותה. אזהרות מפני סערות ושיטפונות מפרסם השירות המטאורולוגי.',
+  'Your exact position stay…': 'המיקום המדויק שלך נשאר בטלפון. נשלחים רק אזור המפה ומיקום מעוגל לקילומטר אחד בערך. יש מכ״ם בחלק גדול מהעולם, אבל לא בכל מקום. כשאין, האפליקציה משתמשת בתחזית השעתית.',
+  // where and when
+  'Where you are': 'המיקום שלך', 'Chosen place': 'מקום שנבחר', 'Last known place': 'המיקום האחרון הידוע', 'No location': 'אין מיקום', 'No data': 'אין נתונים', 'Hourly forecast only': 'תחזית שעתית בלבד', 'Radar scan {}': 'סריקת מכ״ם {0}',
+  'Now': 'עכשיו', 'Today': 'היום', 'predicted': 'תחזית', 'radar': 'מכ״ם', 'this hour': 'בשעה הקרובה', 'around {}': 'בסביבות {0}', 'At {}': 'בשעה {0}', '{} and {}': '{0} ל־{1}', '{} min': '{0} דק׳',
+  '{}, about {}': (day, at) => `${day === 'Today' ? 'היום' : day === 'Tomorrow' ? 'מחר' : 'ב' + day} בסביבות ${at}`,
+  'about a minute': 'כדקה', 'about {} minutes': m => m === 2 ? 'כשתי דקות' : m === 60 ? 'כשעה' : `כ־${m} דקות`, 'about {} hours': h => h === 1.5 ? 'כשעה וחצי' : h === 2 ? 'כשעתיים' : h === 2.5 ? 'כשעתיים וחצי' : h % 1 ? `כ־${h - .5} וחצי שעות` : `כ־${h} שעות`,
+  // rain and snow
+  'rain': 'גשם', 'snow': 'שלג', 'rain and snow': 'גשם ושלג', 'raining': 'יורד גשם', 'snowing': 'יורד שלג', 'shower': 'ממטר', 'snow shower': 'שלג', 'light': 'קל', 'moderate': 'בינוני', 'heavy': 'חזק', 'very heavy': 'חזק מאוד',
+  '{}{} {}': (maybe, how, what) => `${maybe ? 'ייתכן ' : ''}${tr(what)} ${tr(how)}`,
+  'No {} near you': 'אין {0} באזור', 'Nothing on radar within {}.': 'המכ״ם לא מראה כלום ברדיוס של {0}.', 'The closest on radar is …': 'הקרוב ביותר במכ״ם נמצא במרחק של כ־{0}.',
+  '{} stops around {}': 'ה{0} ייפסק בסביבות {1}', 'In {}. Most likely betwe…': 'בעוד {0}. סביר להניח שבין {1}.',
+  '{}, no clear end yet': '{0}, ועוד לא ברור עד מתי', 'It isn’t moving enough o…': 'התנועה במכ״ם איטית מכדי לחשב מתי זה ייגמר. כדאי לבדוק שוב בעוד 10 דקות.',
+  'Still {} at {}': (what, at) => `ה${what === 'raining' ? 'גשם' : 'שלג'} יימשך לפחות עד ${at}`, 'No gap on radar before t…': 'עד אז לא נראית הפסקה במכ״ם.{0}', ' The hourly forecast has…': ' לפי התחזית השעתית תהיה הפסקה {0}.',
+  '{} is clearing now': 'ה{0} עובר עכשיו', 'The back edge is passing…': 'הקצה האחרון עובר מעליך. עוד כמה דקות וזה נגמר.',
+  '{} {}around {}': (what, maybe, at) => `${maybe ? 'ייתכן ' : ''}${tr(what)} בסביבות ${at}`,
+  'It’s dry now. A {} {} {}…': (how, what, sure, at) => `עכשיו יבש. ${tr(what)} ${tr(how)} ${sure === 'might' ? 'עשוי להגיע' : 'כנראה יגיע'} אליך בעוד ${at}.`,
+  'Probably staying dry': 'כנראה יישאר יבש', 'Small chance of a {} aro…': 'סיכוי קטן ל{0} בסביבות {1}. המכ״ם רואה קדימה עד {2} בערך.', 'No {} heading your way': 'אין {0} בדרך אליך', 'Nothing on radar looks s…': 'לפי המכ״ם, שום דבר לא צפוי להגיע אליך לפני {0}.',
+  '{} around {}': '{0} בסביבות {1}', 'next shower': 'הממטר הבא', 'possible shower': 'ייתכן ממטר', 'small chance of a shower': 'סיכוי קטן לממטר', '{}, {}% chance{}. {}': '{0}, סיכוי של {1}%{2}. {3}', ', about {} minutes': ', כ־{0} דקות',
+  'No break in sight': 'לא נראית הפסקה', 'No showers on radar': 'אין ממטרים במכ״ם', 'No {}shower seen before {}': (other, at) => `לא נראה ממטר${other ? ' נוסף' : ''} לפני ${at}`, 'Drag along the graph to …': 'אפשר לגרור לאורך הגרף ולראות איך השמיים משתנים.',
+  '{} is moving {} at {}. W…': 'ה{0} נע לכיוון {1} במהירות {2}. מה שנמצא עכשיו על סימון של דקות יגיע אליך בעוד מספר הדקות הזה.', 'Too little rain around t…': 'אין מספיק גשם באזור כדי לחשב לאן הוא נע.', 'It is barely moving, so …': 'כמעט אין תזוזה, ולכן התזמון פחות ודאי מהרגיל.',
+  'You are at the edge of r…': 'המיקום שלך בקצה הכיסוי של המכ״ם, ולכן זה לפי התחזית השעתית.', 'Radar isn’t answering, s…': 'המכ״ם לא עונה, ולכן זה לפי התחזית השעתית.', 'There is no radar where …': 'אין מכ״ם באזור שלך, ולכן זה לפי התחזית השעתית.',
+  '{} eases {}': 'ה{0} ייחלש {1}', '{} for the coming days': '{0} בימים הקרובים', 'No rain for days': 'אין גשם בימים הקרובים', 'It should be dry until t…': 'עד אז צפוי להיות יבש. ',
+  'No weather data right now': 'אין כרגע נתוני מזג אוויר', 'Neither the radar nor th…': 'המכ״ם והתחזית לא עונים.', 'There is no radar where you are, and the forecast didn’t answer.': 'אין מכ״ם באזור שלך, והתחזית לא עונה.', '{} Check your connection…': '{0} כדאי לבדוק את החיבור לאינטרנט ולנסות שוב.',
+  'Location is turned off': 'שירותי המיקום כבויים', 'On iPhone: Settings, Pri…': 'באייפון: הגדרות, פרטיות ואבטחה, שירותי מיקום, אתרי Safari, ואז לבחור ״בעת השימוש ביישום״. באנדרואיד: לאשר מיקום לאתר הזה ב־Chrome.',
+  'Couldn’t find you': 'לא הצלחנו לאתר אותך', 'Your phone gave no posit…': 'הטלפון לא מסר מיקום. כדאי להתקרב לחלון ולנסות שוב.',
+  'Chance of {}, next 2 hours': 'סיכוי ל{0} בשעתיים הקרובות', '{}% chance': 'סיכוי {0}%', 'hourly forecast': 'תחזית שעתית', 'No {} in sight': 'אין {0} באופק', 'Too far ahead for radar': 'רחוק מדי למכ״ם',
+  'Scattered flakes, little…': 'פתיתים פה ושם, כמעט לא ייערם.', 'Enough to settle steadily.': 'מספיק כדי להיערם בהדרגה.', 'It will pile up fast and…': 'ייערם מהר ויקשה על הראות.',
+  'Just a few drops.': 'רק כמה טיפות.', 'Enough to wet the paveme…': 'מספיק כדי להרטיב את המדרכה.', 'Enough for puddles.': 'מספיק לשלוליות.', 'You would be soaked with…': 'נרטבים לגמרי בתוך דקות.', 'A cloudburst: streets ca…': 'שבר ענן: הרחובות עלולים להיות מוצפים מהר.',
+  // amounts
+  '{} mm': '{0} מ״מ', '<1': 'עד 1', 'about {} mm': 'כ־{0} מ״מ', 'about {} cm': 'כ־{0} ס״מ', 'about {} in': 'כ־{0} אינץ׳', 'about {} inches': 'כ־{0} אינץ׳', '{} in': '{0} אינץ׳', 'mm': 'מ״מ', 'cm': 'ס״מ', 'inch': 'אינץ׳', 'inches': 'אינץ׳', '{} km': '{0} ק״מ', '{} miles': '{0} מייל', '{} km/h': '{0} קמ״ש', '{} mph': '{0} מייל לשעה', 'km/h': 'קמ״ש', 'mph': 'מייל לשעה',
+  'less than 0.1 inch': 'פחות מ־0.1 אינץ׳', 'less than 1 inch': 'פחות מאינץ׳', 'less than 1 mm': 'פחות מ־1 מ״מ', 'less than 1 cm': 'פחות מ־1 ס״מ', 'less than 1 {}': 'פחות מ־1 {0}', 'about {} {}': 'כ־{0} {1}', '{} of snow': '{0} שלג', '{}{}': '{0}{1}', ' of rain': ' גשם', ' of water': ' מים',
+  '{}, 24 hours': '{0} ב־24 שעות', 'None expected': 'לא צפוי', 'The radar shows a shower…': 'המכ״ם מראה ממטר שלא מופיע בתחזית השעתית.', '{} Heaviest {}.': '{0} השיא {1}.', '{} over the next 5 days.': '{0} בחמשת הימים הקרובים.',
+  'A dusting.': 'שכבה דקיקה.', 'Enough to cover the ground.': 'מספיק כדי לכסות את הקרקע.', 'Enough to slow traffic.': 'מספיק כדי להאט את התנועה.', 'A lot of snow for one day.': 'הרבה שלג ליום אחד.',
+  'Barely wets the ground.': 'בקושי מרטיב את הקרקע.', 'Wet streets, small puddles.': 'רחובות רטובים ושלוליות קטנות.', 'A properly wet day.': 'יום גשום ממש.', 'A lot for one day.': 'הרבה גשם ליום אחד.', 'Very heavy. Check for fl…': 'כמות גדולה מאוד. כדאי לבדוק אם יש אזהרות שיטפון.',
+  'Rainy spell ends {}': 'גל הגשם יסתיים {0}', 'Then at least 24 dry hou…': 'אחריו לפחות 24 שעות יבשות. עד אז {0}{1}.', 'No rain in the next day': 'לא צפוי גשם ביממה הקרובה', 'Rain on and off for 5 da…': 'גשם לסירוגין, לפחות 5 ימים',
+  // sky, wind, sun and moon
+  'Sunny': 'שמשי', 'Clear': 'בהיר', 'Clear sky': 'שמיים בהירים', 'Mostly clear': 'בהיר ברובו', 'Partly cloudy': 'מעונן חלקית', 'Mostly cloudy': 'מעונן ברובו', 'Overcast': 'מעונן',
+  'little change': 'כמעט בלי שינוי', 'clearing': 'מתבהר', 'clouding over': 'מתכסה', 'breaking up': 'העננות נפתחת', 'some clouds': 'יתווספו עננים', '{}% of the sky is covere…': '{0}% מהשמיים מכוסים עכשיו. הלבן מראה כמה עננים יש בכל שעה.',
+  'north': 'צפון', 'northeast': 'צפון־מזרח', 'east': 'מזרח', 'southeast': 'דרום־מזרח', 'south': 'דרום', 'southwest': 'דרום־מערב', 'west': 'מערב', 'northwest': 'צפון־מערב', 'N': 'צ', 'E': 'מז', 'S': 'ד', 'W': 'מע',
+  'Almost no wind': 'כמעט אין רוח', 'From the {}': 'מ{0}', '{} {} from the {}': '{0} {1} מ{2}', 'Gusts up to {} {}.': 'משבים עד {0} {1}.', 'Up to {} {} {}.': 'עד {0} {1} {2}.', 'Easing to {} {} {}.': 'תיחלש ל־{0} {1} {2}.', 'Staying calm.': 'תישאר רגועה.', 'Little change ahead.': 'בלי שינוי משמעותי.',
+  'Sunrise in {}': 'זריחה בעוד {0}', 'Sunset in {}': 'שקיעה בעוד {0}', 'Next sunrise {}': 'הזריחה הבאה ב־{0}', '{} h {} min of daylight.': (h, m) => `${h} שעות${m ? ` ו־${m} דק׳` : ''} של אור יום.`, 'The sun doesn’t rise today': 'השמש לא זורחת היום', 'The sun doesn’t set today': 'השמש לא שוקעת היום',
+  'new moon': 'מולד הירח', 'first quarter': 'רבע ראשון', 'full moon': 'ירח מלא', 'last quarter': 'רבע אחרון', 'waxing crescent': 'סהר מתמלא', 'waxing gibbous': 'ירח מתמלא', 'waning gibbous': 'ירח מתמעט', 'waning crescent': 'סהר מתמעט', '{} on {}': '{0} ב־{1}', '{}% lit. {}.': '{0}% מואר. {1}.',
+  // clothes
+  'Feels like {}': 'מרגיש כמו {0}', 'Feels like {}{} over the…': 'מרגיש כמו {0} ב־6 השעות הקרובות', '{} to {}': '{0} עד {1}', 'Too windy for an umbrella.': 'הרוח חזקה מדי למטרייה.', 'Use sunscreen.': 'כדאי קרם הגנה.', 'Dress in layers.': 'כדאי להתלבש בשכבות.',
+  'Light clothes': 'בגדים קלים', 'T-shirt': 'חולצה קצרה', 'Long sleeves': 'חולצה ארוכה', 'Sweater': 'סוודר', 'Light jacket': 'ז׳קט קל', 'Warm jacket': 'ז׳קט חם', 'Thin raincoat': 'מעיל גשם דק', 'Raincoat': 'מעיל גשם', 'Warm raincoat': 'מעיל גשם חם', 'Winter coat': 'מעיל חורף',
+  'Waterproof winter coat': 'מעיל חורף אטום למים', 'Heavy coat': 'מעיל עבה', 'Heavy waterproof coat': 'מעיל עבה אטום למים', 'Thermals': 'בגדים תרמיים', 'Hat and gloves': 'כובע וכפפות', 'Waterproof boots': 'מגפיים', 'Umbrella': 'מטרייה', 'Sunglasses': 'משקפי שמש'
+};
+const find = k => HE[k] || HE[k.replace(/^./, c => c.toLowerCase())] || HE[k.slice(0, 24) + '…'];
+function tr(s, ...v) {                             // tr('text') or tr`text with ${values}`, in the chosen language
+  if (typeof s === 'string') return HEB && find(s) || s;
+  if (!Array.isArray(s)) return s;
+  if (!HEB) return s.reduce((a, b, i) => a + v[i - 1] + b);
+  const h = find(s.join('{}')) || s.reduce((a, b, i) => `${a}{${i - 1}}${b}`);
+  return typeof h === 'function' ? h(...v) : h.replace(/\{(\d)\}/g, (_, i) => tr(v[i]));
+}
+const still = [];                                  // the texts that stand in the page itself
+{ const w = document.createTreeWalker(document.body, 4); while (w.nextNode()) { const n = w.currentNode, all = n.data, k = all.trim(); if (find(k)) still.push(() => { n.data = all.replace(k, tr(k)); }); } }
+document.querySelectorAll('[aria-label]').forEach(e => { const k = e.getAttribute('aria-label'); if (find(k)) still.push(() => e.setAttribute('aria-label', tr(k))); });
+function speak(he) {
+  HEB = he; root.lang = he ? 'he' : 'en'; root.dir = he ? 'rtl' : 'ltr';
+  still.forEach(f => f());
+  const b = $('lang'); b.textContent = he ? 'EN' : 'עב'; b.lang = he ? 'en' : 'he'; b.setAttribute('aria-label', he ? 'English' : 'עברית');
+}
 
 /* ---------- where you are ---------- */
 const pinned = () => { const m = /^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(location.hash); return m && Math.abs(m[1]) < 85 && Math.abs(m[2]) <= 180 ? { lat: +m[1], lon: +m[2] } : null; };
@@ -534,27 +614,27 @@ async function loadHours() {                        // hourly forecast; each val
 
 /* ---------- words ---------- */
 const about = t => { const lead = (t - nowS()) / 60, q = lead > 40 ? 300 : 60; return clock(Math.round(t / q) * q); };
-const inMin = t => { const m = Math.max(1, Math.round((t - nowS()) / 60)); return m < 2 ? 'about a minute' : m < 90 ? `about ${m < 20 ? m : Math.round(m / 5) * 5} minutes` : `about ${Math.round(m / 30) / 2} hours`; };
-const between = q => { const s = Math.max(3, q.slack) * 60, lo = Math.max(nowS(), q.t - s); return `${clock(lo)} and ${clock(q.t + s)}`; };
+const inMin = t => { const m = Math.max(1, Math.round((t - nowS()) / 60)); return m < 2 ? 'about a minute' : m < 90 ? tr`about ${m < 20 ? m : Math.round(m / 5) * 5} minutes` : tr`about ${Math.round(m / 30) / 2} hours`; };
+const between = q => { const s = Math.max(3, q.slack) * 60, lo = Math.max(nowS(), q.t - s); return tr`${clock(lo)} and ${clock(q.t + s)}`; };
 const dayTime = t => { const d = new Date(t * 1000), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
-  return `${days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : d.toLocaleDateString('en', { weekday: 'long' })}, about ${clock(t)}`; };
-const later = t => t - nowS() < 12 * 3600 ? `around ${clock(t)}` : dayTime(t).replace(/^To/, 'to');
+  return tr`${days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : d.toLocaleDateString(HEB ? 'he' : 'en-GB', { weekday: 'long' })}, about ${clock(t)}`; };
+const later = t => t - nowS() < 12 * 3600 ? tr`around ${clock(t)}` : dayTime(t).replace(/^To/, 'to');
 const MILES = /^(America\/(New_York|Detroit|Chicago|Menominee|Indiana|Kentucky|North_Dakota|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau)|Pacific\/Honolulu|Europe\/London)/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
 const INCH = MILES && !/^Europe/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
-const far10 = km => MILES ? `${Math.max(5, Math.round(km / 1.609 / 5) * 5)} miles` : `${Math.max(10, Math.round(km / 10) * 10)} km`;
-const pace = kmh => MILES ? `${Math.round(kmh / 1.609 / 5) * 5} mph` : `${Math.round(kmh / 5) * 5} km/h`;
+const far10 = km => MILES ? tr`${Math.max(5, Math.round(km / 1.609 / 5) * 5)} miles` : tr`${Math.max(10, Math.round(km / 10) * 10)} km`;
+const pace = kmh => MILES ? tr`${Math.round(kmh / 1.609 / 5) * 5} mph` : tr`${Math.round(kmh / 5) * 5} km/h`;
 const strength = (mm, cold) => mm < (cold ? 1 : 2.5) ? 'light' : mm < (cold ? 5 : 10) ? 'moderate' : cold || mm < 50 ? 'heavy' : 'very heavy';   // common classes, mm of water an hour
 const feel = (mm, cold) => cold ? mm < 1 ? 'Scattered flakes, little will settle.' : mm < 5 ? 'Enough to settle steadily.' : 'It will pile up fast and be hard to see through.'
   : mm < .5 ? 'Just a few drops.' : mm < 2.5 ? 'Enough to wet the pavement.' : mm < 10 ? 'Enough for puddles.' : mm < 50 ? 'You would be soaked within minutes.' : 'A cloudburst: streets can flood quickly.';
-const depth = mm => INCH ? mm < 2.54 ? 'less than 0.1 inch' : `about ${(mm / 25.4).toFixed(1)} inches` : mm < 1 ? 'less than 1 mm' : `about ${Math.round(mm)} mm`;
-const deep = cm => INCH ? cm < 2.54 ? 'less than 1 inch' : `about ${Math.round(cm / 2.54)} in` : cm < 1 ? 'less than 1 cm' : `about ${Math.round(cm)} cm`;
+const depth = mm => INCH ? mm < 2.54 ? 'less than 0.1 inch' : tr`about ${(mm / 25.4).toFixed(1)} inches` : mm < 1 ? 'less than 1 mm' : tr`about ${Math.round(mm)} mm`;
+const deep = cm => INCH ? cm < 2.54 ? 'less than 1 inch' : tr`about ${Math.round(cm / 2.54)} in` : cm < 1 ? 'less than 1 cm' : tr`about ${Math.round(cm)} cm`;
 const Cap = s => s.replace(/^./, c => c.toUpperCase());
 const compass = b => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(b / 45) % 8];
-function say(head, sub) { $('head').textContent = head; $('sub').textContent = sub; }
-function put(id, big, small) { const e = $(id); e.textContent = big; if (small) { const s = document.createElement('small'); s.textContent = small; e.append(s); } }
-const lim = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), deg = c => `${Math.round(INCH ? c * 1.8 + 32 : c)}°`.replace('-', '−');
+function say(head, sub) { $('head').textContent = tr(head); $('sub').textContent = tr(sub); }
+function put(id, big, small) { const e = $(id); e.textContent = tr(big); if (small) { const s = document.createElement('small'); s.textContent = tr(small); e.append(s); } }
+const lim = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), deg = c => `${Math.round(INCH ? c * 1.8 + 32 : c)}°`.replace(/-(.*)/, HEB ? '\u2066−$1\u2069' : '−$1');
 const icon = (name, label) => `<svg class="ic" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}><use href="#${name}-i"/></svg>`;
-const hourName = t => { const n = new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric' }); return isNaN(n) ? n : n + ':00'; };
+const hourName = t => { const n = new Date(t * 1000).toLocaleTimeString(HEB ? 'he-IL' : [], { hour: 'numeric' }); return isNaN(n) ? n : n + ':00'; };
 
 function airAt(t) {                                // the weather at any moment, between the two nearest forecast times
   const w = S.air || [], i = w.findIndex(q => q.t > t); if (i < 1) return null;
@@ -594,9 +674,9 @@ function weatherAt(t) {                             // everything the pictures n
   if (q && t - S.list[0].t < 7260) { cold = S.cold; mm = q.mm; wet = t - S.list[0].t < 60 ? S.r.wet : q.p >= .5 || !!(n && n.chance >= .35 && t >= n.start.t && t <= n.end.t); if (wet) mm = Math.max(.1, mm); maybe = wet && q.p < .5; }
   else { wet = !!h && (h.mm >= .2 || (h.mm >= .1 && h.chance >= 50)); mm = h ? h.mm : 0; cold = !!h && h.snow > .03; }
   const cloud = a && Number.isFinite(a.cloud) ? a.cloud : wet ? 95 : 10, night = sunHeight(t) < -.8;
-  const word = wet ? Cap(`${maybe ? 'possible ' : ''}${strength(mm, cold)} ${cold ? 'snow' : 'rain'}`) : cloud < 15 ? night ? 'Clear' : 'Sunny' : cloud < 40 ? 'Mostly clear' : cloud < 70 ? 'Partly cloudy' : cloud < 90 ? 'Mostly cloudy' : 'Overcast';
+  const word = wet ? Cap(tr`${maybe ? 'possible ' : ''}${strength(mm, cold)} ${cold ? 'snow' : 'rain'}`) : cloud < 15 ? night ? 'Clear' : 'Sunny' : cloud < 40 ? 'Mostly clear' : cloud < 70 ? 'Partly cloudy' : cloud < 90 ? 'Mostly cloudy' : 'Overcast';
   const pic = wet ? cold ? 'snow' : mm < .5 ? 'drizzle' : mm < 4 ? 'rain' : 'pour' : cloud < 25 ? night ? 'moon' : 'sun' : cloud < 70 ? night ? 'night' : 'day' : 'cloud';
-  return { t, a, h, wet, mm, cold, cloud, night, word, pic, windy: !!a && (a.v > 35 || a.gust > 50) };
+  return { t, a, h, wet, mm, cold, cloud, night, word: tr(word), pic, windy: !!a && (a.v > 35 || a.gust > 50) };
 }
 
 /* ---------- the scene ---------- */
@@ -628,7 +708,7 @@ function scene() {
   const land = $('land'); land.setAttribute('viewBox', `0 0 ${W} ${H}`); land.innerHTML = s;
   person(w, W * .2, near(W * .2) + 5, W, H); pour(w, blow, near);
   $('now').hidden = !w.a; $('back').hidden = !S.peek;
-  if (w.a) { $('temp').textContent = deg(w.a.temp); const c = $('cond'); c.textContent = w.word; const f = document.createElement('small'); f.textContent = S.peek ? `At ${clock(t)}` : `Feels like ${deg(feels(w.a))}`; c.append(f); }
+  if (w.a) { $('temp').textContent = deg(w.a.temp); const c = $('cond'); c.textContent = w.word; const f = document.createElement('small'); f.textContent = S.peek ? tr`At ${clock(t)}` : tr`Feels like ${deg(feels(w.a))}`; c.append(f); }
   document.querySelectorAll('#hourly button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.t === (S.peek || 0))));
 }
 function person(w, x, y, W, H) {                    // the little figure wears what the app recommends for that moment
@@ -686,20 +766,20 @@ function bars(list) {
   const p = Array.from({ length: 61 }, (_, i) => list[Math.min(i * 2, list.length - 1)]), y = q => (100 - 100 * lim(q.c)).toFixed(1), top = Math.max(...p.map(q => q.c)), seen = Math.min(120, list.length - 1), calm = top < .15 && !S.r.next;
   let line = `M0 ${y(p[0])}`; for (let i = 1; i <= seen / 2; i++) line += `L${i * 2} ${y(p[i])}`;
   $('curve').innerHTML = `<defs><linearGradient id="hue">${p.filter((_, i) => i % 5 === 0).map((q, i) => `<stop offset="${(i / 12).toFixed(3)}" stop-color="${HUE(q.mm)}"/>`).join('')}</linearGradient></defs>${calm ? '' : '<path d="M0 50H120" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"/>'}<path d="${line}V100H0z" fill="url(#hue)"/>`;
-  $('key').hidden = top < .15; $('half').hidden = calm; $('flat').hidden = !calm; $('flat').textContent = `No ${S.cold ? 'snow' : 'rain'} in sight`; S.scale = list[0].t;
-  $('ticks').replaceChildren(...[0, 30, 60, 90, 120].map(m => { const e = document.createElement('span'); e.textContent = m ? clock(list[0].t + m * 60) : 'Now'; return e; }));
-  const gap = (120 - seen) / 1.2, b = $('blind'); b.hidden = gap < 3; b.style.width = $('flat').style.right = $('half').style.right = Math.max(0, gap) + '%'; b.innerHTML = gap > 27 ? '<b>Too far ahead for radar</b>' : '';
+  $('key').hidden = top < .15; $('half').hidden = calm; $('flat').hidden = !calm; $('flat').textContent = tr`No ${S.cold ? 'snow' : 'rain'} in sight`; S.scale = list[0].t;
+  $('ticks').replaceChildren(...[0, 30, 60, 90, 120].map(m => { const e = document.createElement('span'); e.textContent = m ? clock(list[0].t + m * 60) : tr('Now'); return e; }));
+  const gap = (120 - seen) / 1.2, b = $('blind'); b.hidden = gap < 3; b.style.width = $('flat').style.insetInlineEnd = $('half').style.insetInlineEnd = Math.max(0, gap) + '%'; b.innerHTML = gap > 27 ? `<b>${tr('Too far ahead for radar')}</b>` : '';
   mark();
 }
 function mark() {
   if (!S.list) return;
-  const m = S.peek ? (S.peek - S.list[0].t) / 60 : 0, off = m < -1 || m > 121, q = S.list[Math.round(lim(m, 0, S.list.length - 1))], e = $('mark'), text = `${S.peek ? clock(S.peek) : 'Now'}: ${m > S.list.length - 1 ? 'hourly forecast' : Math.round(q.c * 20) * 5 + '% chance'}`;
+  const m = S.peek ? (S.peek - S.list[0].t) / 60 : 0, off = m < -1 || m > 121, q = S.list[Math.round(lim(m, 0, S.list.length - 1))], e = $('mark'), text = tr`${S.peek ? clock(S.peek) : tr('Now')}: ${m > S.list.length - 1 ? 'hourly forecast' : tr`${Math.round(q.c * 20) * 5}% chance`}`;
   e.hidden = off; if (off) return;
-  e.style.left = lim(m / 120) * 100 + '%'; e.style.setProperty('--shift', m < 24 ? '-10px' : m > 96 ? 'calc(-100% + 12px)' : '-50%'); e.lastChild.textContent = text;
+  const x = HEB ? 1 - lim(m / 120) : lim(m / 120); e.style.left = x * 100 + '%'; e.style.setProperty('--shift', x < .2 ? '-10px' : x > .8 ? 'calc(-100% + 12px)' : '-50%'); e.lastChild.textContent = text;
   $('peek').value = Math.round(m); $('peek').setAttribute('aria-valuetext', text);
 }
 {
-  const g = $('graph'), to = e => { const r = g.getBoundingClientRect(), m = Math.round(lim((e.clientX - r.left) / r.width) * 60) * 2; look2(m < 3 ? 0 : S.list[0].t + m * 60); };
+  const g = $('graph'), to = e => { const r = g.getBoundingClientRect(), m = Math.round(lim((HEB ? r.right - e.clientX : e.clientX - r.left) / r.width) * 60) * 2; look2(m < 3 ? 0 : S.list[0].t + m * 60); };
   let was = 0, x0 = 0;                             // a finger that scrolls the page over the graph must not move the marker
   g.addEventListener('pointerdown', e => { was = S.peek || 0; x0 = e.clientX; g.setPointerCapture(e.pointerId); if (e.pointerType === 'mouse') to(e); });
   g.addEventListener('pointermove', e => { if (g.hasPointerCapture(e.pointerId) && Math.abs(e.clientX - x0) > 3) { x0 = -99; to(e); } });
@@ -715,50 +795,50 @@ function hourly() {
   const now = nowS(), hour = Math.ceil((now + 600) / 3600) * 3600, list = [now, ...Array.from({ length: 24 }, (_, i) => hour + i * 3600)].map(weatherAt).filter(w => w.a), box = $('hourly'), at = box.scrollLeft;
   $('hoursRow').hidden = list.length < 24; if (list.length < 24) return;
   box.innerHTML = list.map((w, i) => { const mm = i ? w.h ? w.h.mm : 0 : w.wet ? w.mm : 0, n = INCH ? mm / 25.4 : mm;
-    return `<li><button data-t="${i ? w.t : 0}"><span>${i ? hourName(w.t) : 'Now'}</span>${icon(w.pic, w.word)}<b>${deg(w.a.temp)}</b><small>${n < (INCH ? .01 : .1) ? '' : INCH ? n.toFixed(2) + ' in' : (n < 10 ? n.toFixed(1) : Math.round(n)) + ' mm'}</small></button></li>`; }).join('');
-  box.classList.toggle('dry', !/ (mm|in)</.test(box.innerHTML)); box.scrollLeft = at;
+    return `<li><button data-t="${i ? w.t : 0}"><span>${i ? hourName(w.t) : tr('Now')}</span>${icon(w.pic, w.word)}<b>${deg(w.a.temp)}</b><small>${n < (INCH ? .01 : .1) ? '' : INCH ? tr`${n.toFixed(2)} in` : tr`${n < 10 ? n.toFixed(1) : Math.round(n)} mm`}</small></button></li>`; }).join('');
+  box.classList.toggle('dry', !box.querySelector('small:not(:empty)')); box.scrollLeft = at;
 }
 function days() {
   const now = nowS(), out = [];
   for (let d = 0; d < 7; d++) {
     const s = new Date(now * 1000); s.setHours(0, 0, 0, 0); s.setDate(s.getDate() + d); const from = s / 1000, hrs = Array.from({ length: 24 }, (_, i) => airAt(from + i * 3600)).filter((a, i) => a && from + i * 3600 >= now - 3600); if (d ? hrs.length < 20 : !hrs.length) continue;
     const rain = S.hours.filter(h => h.t > Math.max(now, from) && h.t <= from + 86400), mm = rain.reduce((n, h) => n + h.mm, 0), cm = rain.reduce((n, h) => n + h.snow, 0), lit = hrs.filter(a => sunHeight(a.t) > 0), sky = (lit.length ? lit : hrs).reduce((n, a) => n + a.cloud, 0) / (lit.length || hrs.length), T = hrs.map(a => a.temp);
-    out.push({ name: d ? s.toLocaleDateString('en', { weekday: 'short' }) : 'Today', mm, lo: Math.min(...T), hi: Math.max(...T), pic: cm >= .5 ? 'snow' : mm >= 10 ? 'pour' : mm >= 1 ? 'rain' : mm >= .3 ? 'drizzle' : sky < 25 ? lit.length ? 'sun' : 'moon' : sky < 70 ? lit.length ? 'day' : 'night' : 'cloud' });
+    out.push({ name: d ? s.toLocaleDateString(HEB ? 'he' : 'en-GB', { weekday: 'short' }) : tr('Today'), mm, lo: Math.min(...T), hi: Math.max(...T), pic: cm >= .5 ? 'snow' : mm >= 10 ? 'pour' : mm >= 1 ? 'rain' : mm >= .3 ? 'drizzle' : sky < 25 ? lit.length ? 'sun' : 'moon' : sky < 70 ? lit.length ? 'day' : 'night' : 'cloud' });
   }
   const a = Math.min(...out.map(d => d.lo)), b = Math.max(...out.map(d => d.hi), a + 1), pc = v => (v * 100).toFixed(1) + '%';
   $('days').innerHTML = out.map(d => { const l = (d.lo - a) / (b - a), r = (b - d.hi) / (b - a), w = Math.max(.06, 1 - l - r);
-    return `<li><b>${d.name}</b>${icon(d.pic)}<small>${d.mm < .3 ? '' : INCH ? (d.mm / 25.4).toFixed(2) + ' in' : (d.mm < 1 ? '<1' : Math.round(d.mm)) + ' mm'}</small><em>${deg(d.lo)}</em><i style="--l:${pc(Math.min(l, .94))};--r:${pc(Math.min(r, .94))};--w:${(100 / w).toFixed()}%;--x:${w > .99 ? 0 : (l / (1 - w) * 100).toFixed()}%"></i><strong>${deg(d.hi)}</strong></li>`; }).join('');
+    return `<li><b>${d.name}</b>${icon(d.pic)}<small>${d.mm < .3 ? '' : INCH ? tr`${(d.mm / 25.4).toFixed(2)} in` : tr`${d.mm < 1 ? '<1' : Math.round(d.mm)} mm`}</small><em>${deg(d.lo)}</em><i style="--l:${pc(Math.min(l, .94))};--r:${pc(Math.min(r, .94))};--w:${(100 / w).toFixed()}%;--x:${w > .99 ? 0 : (l / (1 - w) * 100).toFixed()}%"></i><strong>${deg(d.hi)}</strong></li>`; }).join('');
 }
 
 /* ---------- the tiles ---------- */
 function wind() {
   const now = nowS(), w = airAt(now), u = v => Math.round(MILES ? v / 1.609 : v), unit = MILES ? 'mph' : 'km/h';
   $('windRow').hidden = !w; if (!w) return;
-  put('gust', u(w.v) < 2 ? 'Almost no wind' : `From the ${compass(w.from)}`, w.gust > w.v + 5 ? `Gusts up to ${u(w.gust)} ${unit}.` : '');
-  $('windPic').innerHTML = `<svg viewBox="-52 -52 104 104" role="img" aria-label="${u(w.v)} ${unit} from the ${compass(w.from)}"><circle r="46" fill="none" stroke="var(--line)" stroke-width="9"/>${['N', 'E', 'S', 'W'].map((c, i) => `<text x="${46 * sin(i * 90)}" y="${-46 * cos(i * 90) + 3.6}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--soft)">${c}</text>`).join('')}${u(w.v) < 2 ? '' : `<g transform="rotate(${Math.round(w.from)})" fill="var(--rain)"><path d="M0-25l12-24H-12z"/><circle cy="41" r="5"/></g>`}<text y="7" text-anchor="middle" font-size="28" font-weight="700" fill="var(--ink)">${u(w.v)}</text><text y="20" text-anchor="middle" font-size="11" fill="var(--soft)">${unit}</text></svg>`;
+  put('gust', u(w.v) < 2 ? 'Almost no wind' : tr`From the ${compass(w.from)}`, w.gust > w.v + 5 ? tr`Gusts up to ${u(w.gust)} ${unit}.` : '');
+  $('windPic').innerHTML = `<svg viewBox="-52 -52 104 104" role="img" aria-label="${tr`${u(w.v)} ${unit} from the ${compass(w.from)}`}"><circle r="46" fill="none" stroke="var(--line)" stroke-width="9"/>${['N', 'E', 'S', 'W'].map((c, i) => `<text x="${46 * sin(i * 90)}" y="${-46 * cos(i * 90) + 3.6}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--soft)">${tr(c)}</text>`).join('')}${u(w.v) < 2 ? '' : `<g transform="rotate(${Math.round(w.from)})" fill="var(--rain)"><path d="M0-25l12-24H-12z"/><circle cy="41" r="5"/></g>`}<text y="7" text-anchor="middle" font-size="28" font-weight="700" fill="var(--ink)">${u(w.v)}</text><text y="20" text-anchor="middle" font-size="11" fill="var(--soft)">${tr(unit)}</text></svg>`;
   const hour = Math.ceil(now / 3600) * 3600, day = Array.from({ length: 24 }, (_, i) => airAt(hour + i * 3600)).filter(Boolean); $('wind').hidden = day.length < 24; if (day.length < 24) return;
   const hi = day.reduce((a, b) => b.v > a.v ? b : a), lo = day.reduce((a, b) => b.v < a.v ? b : a);
-  put('wind', '', hi.v > w.v * 1.2 && hi.v > w.v + 4 ? `Up to ${u(hi.v)} ${unit} ${later(hi.t)}.` : lo.v < w.v * .75 && lo.v < w.v - 4 ? `Easing to ${u(lo.v)} ${unit} ${later(lo.t)}.` : u(hi.v) < 4 ? 'Staying calm.' : 'Little change ahead.');
+  put('wind', '', hi.v > w.v * 1.2 && hi.v > w.v + 4 ? tr`Up to ${u(hi.v)} ${unit} ${later(hi.t)}.` : lo.v < w.v * .75 && lo.v < w.v - 4 ? tr`Easing to ${u(lo.v)} ${unit} ${later(lo.t)}.` : u(hi.v) < 4 ? 'Staying calm.' : 'Little change ahead.');
 }
 function fall(r, showers) {                         // how much, over the next 24 hours
   const now = nowS(), day = (S.hours || []).filter(h => h.t > now && h.t <= now + 24 * 3600).map(h => { const part = Math.min(1, (h.t - now) / 3600); return { from: Math.max(now, h.t - 3600), rate: h.mm, pile: h.snow, mm: h.mm * part, snow: h.snow * part }; });
   $('fallRow').hidden = day.length < 24; if (day.length < 24) return;
   const sum = k => day.reduce((n, h) => n + h[k], 0), water = sum('mm'), cm = sum('snow'), wet = Math.max(0, water - cm / .7), white = cm >= .1, rain = wet >= .2, top = day.reduce((a, b) => b.rate > a.rate ? b : a);
-  $('fallName').textContent = `${white ? rain ? 'Rain and snow' : 'Snow' : 'Rain'}, 24 hours`;
+  $('fallName').textContent = tr`${white ? rain ? 'Rain and snow' : 'Snow' : 'Rain'}, 24 hours`;
   const mostly = white && cm / .7 >= wet, full = INCH ? 25.4 : mostly ? 20 : 25, n = mostly ? cm : wet, big = n > full ? full * 2 : full, level = 84 * lim(n / big), marks = [1, 2, 3, 4, 5].map(i => i * big / 5);
   $('fallPic').innerHTML = `<svg viewBox="0 0 96 104" aria-hidden="true"><clipPath id="tube"><path d="M14 6h36v80a10 10 0 0 1-10 10H24a10 10 0 0 1-10-10z"/></clipPath><g clip-path="url(#tube)"><path fill="var(--bg)" d="M0 0h96v104H0z"/>${white || rain ? `<path fill="${mostly ? '#cfe2f7' : 'var(--rain)'}" d="M0 ${96 - level}q16-7 32 0t32 0v110H0z"/>` : ''}</g><path d="M14 6v80a10 10 0 0 0 10 10h16a10 10 0 0 0 10-10V6" fill="none" stroke="var(--soft)" stroke-width="3" stroke-linecap="round"/>${marks.map(m => `<path d="M53 ${96 - 84 * m / big}h7" stroke="var(--soft)" stroke-width="2"/><text x="64" y="${100 - 84 * m / big}" font-size="11" fill="var(--soft)">${INCH ? +(m / (mostly ? 2.54 : 25.4)).toFixed(1) : m}</text>`).join('')}</svg>`;
   if (!white && !rain) return put('fall', 'None expected', showers ? 'The radar shows a shower that the hourly forecast misses.' : '');
   const total = white ? cm < 1 ? 'A dusting.' : cm < 5 ? 'Enough to cover the ground.' : cm < 15 ? 'Enough to slow traffic.' : 'A lot of snow for one day.'
     : wet < 1 ? 'Barely wets the ground.' : wet < 5 ? 'Wet streets, small puddles.' : wet < 15 ? 'A properly wet day.' : wet < 50 ? 'A lot for one day.' : 'Very heavy. Check for flood warnings.';
-  put('fall', Cap([white && `${deep(cm)} of snow`, rain && `${depth(wet)}${white ? ' of rain' : ''}`].filter(Boolean).join(', ')), `${total} Heaviest ${top.from <= now ? 'this hour' : later(top.from)}.`);
+  put('fall', Cap([white && tr`${deep(cm)} of snow`, rain && tr`${depth(wet)}${white ? ' of rain' : ''}`].filter(Boolean).join(', ')), tr`${total} Heaviest ${top.from <= now ? 'this hour' : later(top.from)}.`);
 }
 function clouds() {
   const now = nowS(), w = airAt(now), hour = Math.ceil(now / 3600) * 3600, day = Array.from({ length: 24 }, (_, i) => airAt(hour + i * 3600)).filter(a => a && Number.isFinite(a.cloud));
   $('cloudRow').hidden = !w || !Number.isFinite(w.cloud) || day.length < 24; if ($('cloudRow').hidden) return;
   const c = w.cloud, word = c < 15 ? 'Clear sky' : c < 40 ? 'Mostly clear' : c < 70 ? 'Partly cloudy' : c < 90 ? 'Mostly cloudy' : 'Overcast';
   const kind = a => a.cloud < 40 ? 0 : a.cloud < 70 ? 1 : 2, k = kind(w), i = day.findIndex((a, j) => j < 23 && kind(a) !== k && kind(day[j + 1]) !== k), to = i < 0 ? k : kind(day[i]);
-  $('cloudPic').innerHTML = `<div style="height:64px;border-radius:14px;overflow:hidden;margin:10px 0 4px;background:linear-gradient(90deg,${day.filter((_, j) => j % 2 === 0).map(a => ramp(sunHeight(a.t), [[-8, '#1a2a57'], [0, '#e0946e'], [9, '#58aef2']])).join()})"><svg viewBox="0 0 23 100" preserveAspectRatio="none" width="100%" height="64" style="display:block" aria-hidden="true"><path fill="#fff" fill-opacity=".9" d="M0 0${day.map((a, j) => `L${j} ${a.cloud}`).join('')}L23 0z"/></svg></div><div class="ticks" style="padding:0 0 8px"><span>${hourName(hour)}</span><span>${hourName(hour + 8 * 3600)}</span><span>${hourName(hour + 15 * 3600)}</span><span>${hourName(hour + 23 * 3600)}</span></div>`;
-  put('cloud', `${word}, ${i < 0 ? 'little change' : `${to === 0 ? 'clearing' : to === 2 ? 'clouding over' : k === 2 ? 'breaking up' : 'some clouds'} ${later(day[i].t)}`}`, `${Math.round(c)}% of the sky is covered now. White shows how much is cloud, hour by hour.`);
+  $('cloudPic').innerHTML = `<div class="flip" style="height:64px;border-radius:14px;overflow:hidden;margin:10px 0 4px;background:linear-gradient(90deg,${day.filter((_, j) => j % 2 === 0).map(a => ramp(sunHeight(a.t), [[-8, '#1a2a57'], [0, '#e0946e'], [9, '#58aef2']])).join()})"><svg viewBox="0 0 23 100" preserveAspectRatio="none" width="100%" height="64" style="display:block" aria-hidden="true"><path fill="#fff" fill-opacity=".9" d="M0 0${day.map((a, j) => `L${j} ${a.cloud}`).join('')}L23 0z"/></svg></div><div class="ticks" style="padding:0 0 8px"><span>${hourName(hour)}</span><span>${hourName(hour + 8 * 3600)}</span><span>${hourName(hour + 15 * 3600)}</span><span>${hourName(hour + 23 * 3600)}</span></div>`;
+  put('cloud', tr`${word}, ${i < 0 ? 'little change' : tr`${to === 0 ? 'clearing' : to === 2 ? 'clouding over' : k === 2 ? 'breaking up' : 'some clouds'} ${later(day[i].t)}`}`, tr`${Math.round(c)}% of the sky is covered now. White shows how much is cloud, hour by hour.`);
 }
 function cross(f, a, b) { const up = f(b) > 0; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (f(m) > 0 === up) b = m; else a = m; } return b; }
 function sun() {
@@ -768,14 +848,14 @@ function sun() {
   if (up(noon - half) > 0 || up(noon + half) > 0) { $('sunPic').innerHTML = arc(1, '', ''); return put('sun', 'The sun doesn’t set today', ''); }
   const at = (a, b) => Math.round(cross(up, a, b) / 60) * 60, rise = at(noon - half, noon), set = at(noon, noon + half), light = (set - rise) / 60;
   $('sunPic').innerHTML = arc((now - rise) / (set - rise) > 1 ? 0 : (now - rise) / (set - rise), clock(rise), clock(set));
-  put('sun', now < rise ? `Sunrise in ${inMin(rise)}` : now < set ? `Sunset in ${inMin(set)}` : `Next sunrise ${clock(at(noon + half, noon + 2 * half))}`, `${Math.floor(light / 60)} h ${light % 60} min of daylight.`);
+  put('sun', now < rise ? tr`Sunrise in ${inMin(rise)}` : now < set ? tr`Sunset in ${inMin(set)}` : tr`Next sunrise ${clock(at(noon + half, noon + 2 * half))}`, tr`${Math.floor(light / 60)} h ${light % 60} min of daylight.`);
 }
 function moon() {
   const now = nowS(), a = moonAge(now), near = x => Math.abs((a - x + 540) % 360 - 180) < 7;
   const name = near(0) ? 'New moon' : near(90) ? 'First quarter' : near(180) ? 'Full moon' : near(270) ? 'Last quarter' : `${a < 180 ? 'Waxing' : 'Waning'} ${a < 90 || a > 270 ? 'crescent' : 'gibbous'}`;
   const next = x => { const f = t => (moonAge(t) - x + 540) % 360 - 180; let i = 0; while (!(f(now + i * 86400) < 0 && f(now + (i + 1) * 86400) >= 0 && f(now + (i + 1) * 86400) < 90)) i++; return cross(f, now + i * 86400, now + (i + 1) * 86400); };
-  const date = t => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), soon = [['new moon', next(0)], ['full moon', next(180)]].sort((p, q) => p[1] - q[1]).map(p => `${p[0]} on ${date(p[1])}`).join(', ');
-  put('moon', name, `${Math.round((1 - cos(a)) * 50)}% lit. ${Cap(soon)}.`);
+  const date = t => new Date(t * 1000).toLocaleDateString(HEB ? 'he' : 'en-GB', { day: 'numeric', month: 'long' }), soon = [['new moon', next(0)], ['full moon', next(180)]].sort((p, q) => p[1] - q[1]).map(p => tr`${p[0]} on ${date(p[1])}`).join(', ');
+  put('moon', name, tr`${Math.round((1 - cos(a)) * 50)}% lit. ${Cap(soon)}.`);
   $('moonPic').innerHTML = `<svg viewBox="-52 -52 104 104" aria-hidden="true">${moonShape(a, 44, '#ffdf8f', '#33476a')}<g fill="#000" opacity=".07"><circle cx="-14" cy="-15" r="9"/><circle cx="13" cy="8" r="12"/><circle cx="-10" cy="22" r="6"/><circle cx="18" cy="-22" r="5"/></g></svg>`;
 }
 function wear(r) {
@@ -785,14 +865,14 @@ function wear(r) {
   const wet = (r && (r.wet || (r.next && r.next.chance >= .35))) || soon.some(wets), snowy = soon.some(h => h.snow > .05);
   const windy = S.gusty = six.some(a => a.v > 35 || a.gust > 50), sun = Math.max(...six.map(a => a.cloud < 50 ? sunHeight(a.t) : -90)), a = deg(lo), b = deg(hi);
   const kit = [...LAYERS.find(l => Math.round(lo) >= l[0])[wet ? 2 : 1].split('|'), wet && (snowy || soon.reduce((n, h) => n + h.mm, 0) >= 3) && 'boots:Waterproof boots', wet && !snowy && !windy && 'brolly:Umbrella', sun > 10 && 'shades:Sunglasses'].filter(Boolean).map(k => k.split(':'));
-  $('kit').innerHTML = kit.map(([i, n]) => `<li>${icon(i)}${n}</li>`).join('');
-  put('wear', `Feels like ${a === b ? a : `${a} to ${b}`}${INCH ? 'F' : 'C'} over the next 6 hours`, [wet && !snowy && windy && 'Too windy for an umbrella.', sun > 45 && 'Use sunscreen.', hi - lo >= 8 && 'Dress in layers.'].filter(Boolean).join(' '));
+  $('kit').innerHTML = kit.map(([i, n]) => `<li>${icon(i)}${tr(n)}</li>`).join('');
+  put('wear', tr`Feels like ${a === b ? a : tr`${a} to ${b}`}${INCH ? 'F' : 'C'} over the next 6 hours`, [wet && !snowy && windy && 'Too windy for an umbrella.', sun > 45 && 'Use sunscreen.', hi - lo >= 8 && 'Dress in layers.'].filter(Boolean).map(q => tr(q)).join(' '));
 }
 function snow() {
   const now = nowS(), all = (S.hours || []).filter(h => h.t > now && h.t < now + 5 * 86400 && h.snow > .05), cm = all.reduce((n, h) => n + h.snow, 0);
   $('snowRow').hidden = !all.length; if (!all.length) return;
   const size = INCH ? [cm / 2.54, 'inch', 'inches'] : [cm, 'cm', 'cm'], n = Math.round(size[0]), from = all[0].t - 3600;
-  put('snow', from <= now ? 'This hour' : dayTime(from), `${n < 1 ? `Less than 1 ${size[1]}` : `About ${n} ${n === 1 ? size[1] : size[2]}`} over the next 5 days.`);
+  put('snow', from <= now ? 'This hour' : dayTime(from), tr`${n < 1 ? tr`Less than 1 ${size[1]}` : tr`About ${n} ${n === 1 ? size[1] : size[2]}`} over the next 5 days.`);
 }
 const mode = () => { root.dataset.mode = matchMedia('(prefers-color-scheme:dark)').matches || sunHeight(nowS()) < -3 ? 'dark' : 'light'; };   // the page goes dark with the sun
 function show() {
@@ -806,42 +886,42 @@ function show() {
   }
   S.list = radar ? list : null; S.r = radar ? r : null; if (S.peek && S.peek < now) S.peek = 0;
   $('act').hidden = true; $('chart').hidden = $('radar').hidden = !radar; $('more').hidden = false;
-  $('status').textContent = S.pin ? 'Chosen place' : S.old ? 'Last known place' : 'Where you are';
+  $('status').textContent = tr(S.pin ? 'Chosen place' : S.old ? 'Last known place' : 'Where you are');
   const il = S.pos.lat > 29.4 && S.pos.lat < 33.4 && S.pos.lon > 34.2 && S.pos.lon < 35.9, off = $('official');
-  off.href = il ? 'https://ims.gov.il/en/RadarSatellite' : 'https://severeweather.wmo.int/'; off.textContent = il ? 'Israel Meteorological Service radar' : 'Official weather warnings (WMO)';
-  $('cap').textContent = `Chance of ${Rain.toLowerCase()}, next 2 hours`;
+  off.href = il ? `https://ims.gov.il/${HEB ? 'he' : 'en'}/RadarSatellite` : 'https://severeweather.wmo.int/'; off.textContent = tr(il ? 'Israel Meteorological Service radar' : 'Official weather warnings (WMO)');
+  $('cap').textContent = tr`Chance of ${Rain.toLowerCase()}, next 2 hours`;
   if (radar) {
-    const far = r.horizon; $('scan').textContent = `Radar scan ${clock(S.frames.at(-1).t)}`;
+    const far = r.horizon; $('scan').textContent = tr`Radar scan ${clock(S.frames.at(-1).t)}`;
     const gap = Core.nearest(S.frames.at(-1), S.km), calm = !S.m && gap > 40;
-    if (calm) say(`No ${Rain.toLowerCase()} near you`, gap === Infinity ? `Nothing on radar within ${far10(Core.H * S.km)}.` : `The closest on radar is about ${far10(gap)} away.`);
-    else if (r.wet && r.end) say(`${Rain} stops around ${about(r.end.t)}`, `In ${inMin(r.end.t)}. Most likely between ${between(r.end)}.`);
-    else if (r.wet && !S.m) say(`${Cap(raining)}, no clear end yet`, 'It isn’t moving enough on radar to time the end. Check again in 10 minutes.');
-    else if (r.wet) say(`Still ${raining} at ${about(far)}`, `No gap on radar before then.${sp && sp.pause && sp.pause > far ? ` The hourly forecast has a break ${later(sp.pause)}.` : ''}`);
-    else if (r.clearing) say(`${Rain} is clearing now`, 'The back edge is passing over you. Give it a few minutes.');
-    else if (r.next && r.next.chance >= .35) say(`${Rain} ${r.next.chance >= .6 ? '' : 'possible '}around ${about(r.next.start.t)}`, `It’s dry now. A ${strength(r.next.mm, cold)} ${shower} ${r.next.chance >= .6 ? 'will probably' : 'might'} reach you in ${inMin(r.next.start.t)}.`);
-    else if (r.next) say('Probably staying dry', `Small chance of a ${shower} around ${about(r.next.start.t)}. The radar can see ahead to about ${about(far)}.`);
-    else say(`No ${Rain.toLowerCase()} heading your way`, `Nothing on radar looks set to reach you before ${about(far)}.`);
+    if (calm) say(tr`No ${Rain.toLowerCase()} near you`, gap === Infinity ? tr`Nothing on radar within ${far10(Core.H * S.km)}.` : tr`The closest on radar is about ${far10(gap)} away.`);
+    else if (r.wet && r.end) say(tr`${Rain} stops around ${about(r.end.t)}`, tr`In ${inMin(r.end.t)}. Most likely between ${between(r.end)}.`);
+    else if (r.wet && !S.m) say(tr`${Cap(raining)}, no clear end yet`, 'It isn’t moving enough on radar to time the end. Check again in 10 minutes.');
+    else if (r.wet) say(tr`Still ${raining} at ${about(far)}`, tr`No gap on radar before then.${sp && sp.pause && sp.pause > far ? tr` The hourly forecast has a break ${later(sp.pause)}.` : ''}`);
+    else if (r.clearing) say(tr`${Rain} is clearing now`, 'The back edge is passing over you. Give it a few minutes.');
+    else if (r.next && r.next.chance >= .35) say(tr`${Rain} ${r.next.chance >= .6 ? '' : 'possible '}around ${about(r.next.start.t)}`, tr`It’s dry now. A ${strength(r.next.mm, cold)} ${shower} ${r.next.chance >= .6 ? 'will probably' : 'might'} reach you in ${inMin(r.next.start.t)}.`);
+    else if (r.next) say('Probably staying dry', tr`Small chance of a ${shower} around ${about(r.next.start.t)}. The radar can see ahead to about ${about(far)}.`);
+    else say(tr`No ${Rain.toLowerCase()} heading your way`, tr`Nothing on radar looks set to reach you before ${about(far)}.`);
     const n = r.next;
     $('nextPic').innerHTML = icon(n ? cold ? 'snow' : n.mm < .5 ? 'drizzle' : n.mm < 4 ? 'rain' : 'pour' : r.wet && !r.end ? cold ? 'snow' : 'rain' : r.wet ? 'cloud' : weatherAt(now).pic);
     if (n) {
       const len = Math.max(5, Math.round((n.end.t - n.start.t) / 300) * 5);
-      put('next', `${n.chance >= .6 ? 'Next shower' : n.chance >= .35 ? 'Possible shower' : 'Small chance of a shower'} around ${about(n.start.t)}`, `${Cap(strength(n.mm, cold))}, ${Math.max(10, Math.round(n.chance * 10) * 10)}% chance${n.open ? '' : `, about ${len} minutes`}. ${feel(n.mm, cold)}`);
-    } else put('next', r.wet && !r.end ? 'No break in sight' : calm ? 'No showers on radar' : `No ${r.wet ? 'other ' : ''}shower seen before ${about(far)}`, 'Drag along the graph to see the sky change.');
+      put('next', tr`${n.chance >= .6 ? 'Next shower' : n.chance >= .35 ? 'Possible shower' : 'Small chance of a shower'} around ${about(n.start.t)}`, tr`${Cap(strength(n.mm, cold))}, ${Math.max(10, Math.round(n.chance * 10) * 10)}% chance${n.open ? '' : tr`, about ${len} minutes`}. ${feel(n.mm, cold)}`);
+    } else put('next', r.wet && !r.end ? 'No break in sight' : calm ? 'No showers on radar' : tr`No ${r.wet ? 'other ' : ''}shower seen before ${about(far)}`, 'Drag along the graph to see the sky change.');
     bars(list); map();
-    $('how').textContent = S.m && S.m.kmh > 8 ? `${Rain} is moving ${compass(S.m.bearing)} at ${pace(S.m.kmh)}. Whatever sits on a minute mark now reaches you in that many minutes.` : calm ? 'Too little rain around to work out which way it is moving.' : 'It is barely moving, so timing is less certain than usual.';
+    $('how').textContent = tr(S.m && S.m.kmh > 8 ? tr`${Rain} is moving ${compass(S.m.bearing)} at ${pace(S.m.kmh)}. Whatever sits on a minute mark now reaches you in that many minutes.` : calm ? 'Too little rain around to work out which way it is moving.' : 'It is barely moving, so timing is less certain than usual.');
   } else {
     const why = edge ? 'You are at the edge of radar coverage, so this comes from the hourly forecast.' : S.covered ? 'Radar isn’t answering, so this comes from the hourly forecast.' : 'There is no radar where you are, so this comes from the hourly forecast.';
-    $('scan').textContent = 'Hourly forecast only';
-    if (!sp) { $('status').textContent = 'No data'; $('scan').textContent = ''; $('more').hidden = $('hoursRow').hidden = true; $('act').hidden = false; say('No weather data right now', `${S.covered ? 'Neither the radar nor the forecast answered.' : 'There is no radar where you are, and the forecast didn’t answer.'} Check your connection and try again.`); return scene(); }
-    if (sp.wetNow) say(sp.pause ? `${Rain} eases ${later(sp.pause)}` : `${Rain} for the coming days`, why);
-    else say(sp.next ? `${sp.nextCold ? 'Snow' : 'Rain'} ${later(sp.next)}` : 'No rain for days', `${sp.next ? 'It should be dry until then. ' : ''}${why}`);
+    $('scan').textContent = tr('Hourly forecast only');
+    if (!sp) { $('status').textContent = tr('No data'); $('scan').textContent = ''; $('more').hidden = $('hoursRow').hidden = true; $('act').hidden = false; say('No weather data right now', tr`${S.covered ? 'Neither the radar nor the forecast answered.' : 'There is no radar where you are, and the forecast didn’t answer.'} Check your connection and try again.`); return scene(); }
+    if (sp.wetNow) say(sp.pause ? tr`${Rain} eases ${later(sp.pause)}` : tr`${Rain} for the coming days`, why);
+    else say(sp.next ? tr`${sp.nextCold ? 'Snow' : 'Rain'} ${later(sp.next)}` : 'No rain for days', tr`${sp.next ? 'It should be dry until then. ' : ''}${why}`);
   }
   mode(); hourly(); wind(); snow(); clouds(); sun(); moon(); fall(r, radar && (r.wet || (r.next && r.next.chance >= .35))); wear(radar ? r : null);
   $('spellRow').hidden = !sp;
   if (sp) {
     days();
     if (sp.dry || (radar && !r.wet && !(r.next && r.next.chance >= .35) && sp.sure && sp.end - now < 3600)) put('spell', 'No rain in the next day', '');
-    else if (sp.sure) put('spell', `Rainy spell ends ${dayTime(sp.end).replace(/^To/, 'to')}`, `Then at least 24 dry hours. ${Cap(depth(S.hours.reduce((n, h) => n + (h.t > now && h.t <= sp.end ? h.mm : 0), 0)))}${cold || sp.nextCold ? ' of water' : ''} until then.`);
+    else if (sp.sure) put('spell', tr`Rainy spell ends ${dayTime(sp.end).replace(/^To/, 'to')}`, tr`Then at least 24 dry hours. ${Cap(depth(S.hours.reduce((n, h) => n + (h.t > now && h.t <= sp.end ? h.mm : 0), 0)))}${cold || sp.nextCold ? ' of water' : ''} until then.`);
     else put('spell', 'Rain on and off for 5 days or more', '');
   }
   scene();
@@ -882,12 +962,12 @@ function rain(V) {
     const dx = -V.v.vx * V.s, dy = -V.v.vy * V.s, per = Math.hypot(dx, dy), nx = -dy / per, ny = dx / per, step = [1, 2, 5, 10, 15].find(q => q * per >= 44) || 15;
     const marks = Array.from({ length: 60 / step }, (_, i) => (i + 1) * step).filter(m => { const x = V.ux + dx * m, y = V.uy + dy * m; return x > 14 && y > 14 && x < V.w - 14 && y < V.h - 14; });
     for (const [c, w] of [[bg, 6], [ink, 2.5]]) { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(V.ux, V.uy); g.lineTo(V.ux + dx * 62, V.uy + dy * 62); for (const m of marks) { g.moveTo(V.ux + dx * m - nx * 7, V.uy + dy * m - ny * 7); g.lineTo(V.ux + dx * m + nx * 7, V.uy + dy * m + ny * 7); } g.stroke(); }
-    g.font = '700 14px ' + css.fontFamily; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = bg; g.fillStyle = ink;
+    g.font = '700 14px ' + css.fontFamily; g.textAlign = 'center'; g.direction = root.dir; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = bg; g.fillStyle = ink;
     const side = ny > 0 || (ny === 0 && nx > 0) ? 1 : -1;
-    for (const m of marks) { const x = V.ux + dx * m + nx * side * 21, y = V.uy + dy * m + ny * side * 21, l = m === marks.at(-1) ? m + ' min' : String(m); g.strokeText(l, x, y); g.fillText(l, x, y); }
+    for (const m of marks) { const x = V.ux + dx * m + nx * side * 21, y = V.uy + dy * m + ny * side * 21, l = m === marks.at(-1) ? tr`${m} min` : String(m); g.strokeText(l, x, y); g.fillText(l, x, y); }
   }
   g.beginPath(); g.arc(V.ux, V.uy, 9, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(V.ux, V.uy, 6, 0, 7); g.fillStyle = '#ff2d6f'; g.fill();
-  const w = $('when'); w.textContent = min ? clock(t) : 'Now'; const sm = document.createElement('small'); sm.textContent = min > 0 ? 'predicted' : min < 0 ? 'radar' : clock(t); w.append(sm);
+  const w = $('when'); w.textContent = min ? clock(t) : tr('Now'); const sm = document.createElement('small'); sm.textContent = min > 0 ? tr('predicted') : min < 0 ? tr('radar') : clock(t); w.append(sm);
 }
 function map() { if ($('radar').hidden || !S.frames.length) return; const V = view(); base(V); rain(V); $('map').classList.toggle('free', !!S.look); $('home').hidden = !S.look; $('in').disabled = V.s >= NEAR; $('out').disabled = V.s <= FAR; $('fine').hidden = V.s < 8; }
 const FAR = .75, NEAR = 64;                                                 // screen pixels per radar pixel; the closest view is about 3 km wide
@@ -921,10 +1001,10 @@ function glide(k) {                                                         // t
   $('in').addEventListener('click', () => glide(2)); $('out').addEventListener('click', () => glide(.5));
   $('home').addEventListener('click', () => { halt(); S.look = null; map(); });
 }
-function stop() { clearInterval(S.playing); S.playing = 0; $('playicon').setAttribute('d', 'M5 2.5v15l12-7.5z'); $('play').setAttribute('aria-label', 'Play the radar'); }
+function stop() { clearInterval(S.playing); S.playing = 0; $('playicon').setAttribute('d', 'M5 2.5v15l12-7.5z'); $('play').setAttribute('aria-label', tr('Play the radar')); }
 $('play').addEventListener('click', () => {
   if (S.playing) return stop();
-  const r = $('time'); r.value = -40; $('playicon').setAttribute('d', 'M4 3h4v14H4zM12 3h4v14h-4z'); $('play').setAttribute('aria-label', 'Pause the radar');
+  const r = $('time'); r.value = -40; $('playicon').setAttribute('d', 'M4 3h4v14H4zM12 3h4v14h-4z'); $('play').setAttribute('aria-label', tr('Pause the radar'));
   S.playing = setInterval(() => { if (+r.value >= 60) { r.value = 0; stop(); } else r.value = +r.value + 2; rain(view()); }, 110);
 });
 $('time').addEventListener('input', () => { stop(); rain(view()); });
@@ -940,7 +1020,7 @@ async function run() {
     catch (e) {
       const last = store.get('rainover.pos');
       if (!last) {
-        $('scan').textContent = ''; $('status').textContent = 'No location'; $('act').hidden = false;
+        $('scan').textContent = ''; $('status').textContent = tr('No location'); $('act').hidden = false;
         return say(e && e.code === 1 ? 'Location is turned off' : 'Couldn’t find you', e && e.code === 1 ? 'On iPhone: Settings, Privacy & Security, Location Services, Safari Websites, then choose While Using the App. On Android, allow location for this site in Chrome.' : 'Your phone gave no position. Step near a window and try again.');
       }
       S.pos = last; S.old = true;
@@ -954,7 +1034,10 @@ async function run() {
 addEventListener('hashchange', () => { halt(); S.look = null; S.peek = 0; run(); }); $('refresh').addEventListener('click', run); $('act').addEventListener('click', run);
 document.addEventListener('visibilitychange', () => { fallNow(); if (!document.hidden && Date.now() - S.at > 60000) run(); });
 setInterval(() => { if (document.hidden) return; if (Date.now() - S.at > (S.last && nowS() - S.last > 620 ? 60000 : 180000)) run(); else if (!S.playing && !S.busy && S.at && +$('time').value === 0) show(); }, 30000);
-new ResizeObserver(() => scene()).observe($('scene')); mode(); scene(); run();
+new ResizeObserver(() => scene()).observe($('scene'));
+speak(store.get('rainover.lang') ?? /^(he|iw)/.test(navigator.language));
+$('lang').addEventListener('click', () => { stop(); speak(!HEB); store.set('rainover.lang', HEB); $('hourly').scrollLeft = 0; if (S.pos && S.at) show(); else { scene(); run(); } });
+mode(); scene(); run();
 }
 </script>
 </body>
