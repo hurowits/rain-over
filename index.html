@@ -587,6 +587,7 @@ function moonShape(a, r, lit, dark) {
   const flip = (a < 180) === (!S.pos || S.pos.lat >= 0) ? 1 : -1;            // the lit side is on the right while it grows, in the north
   return `<circle r="${r}" fill="${dark}"/><path transform="scale(${flip * r / 10} ${r / 10})" fill="${lit}" d="M0-10A10 10 0 0 1 0 10A${Math.abs(cos(a) * 10).toFixed(2)} 10 0 0 ${a < 90 || a > 270 ? 0 : 1} 0-10z"/>`;
 }
+const wets = h => (h.mm >= .2 || (h.mm >= .1 && h.chance >= 50)) && !(S.list && h.t - 3600 <= nowS());   // is this forecast hour rainy? For the hour we are in, radar knows better
 function weatherAt(t) {                             // everything the pictures need for one moment: radar for the next 2 hours, the forecast after that
   const a = airAt(t), h = (S.hours || []).find(q => q.t > t && q.t - 3600 <= t), q = S.list && S.list[Math.round((t - S.list[0].t) / 60)], n = S.r && S.r.next;
   let wet, mm, cold, maybe = false;
@@ -631,7 +632,7 @@ function scene() {
   document.querySelectorAll('#hourly button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.t === (S.peek || 0))));
 }
 function person(w, x, y, W, H) {                    // the little figure wears what the app recommends for that moment
-  const el = $('you'), windy = w.windy || (S.gusty && w.t < nowS() + 6 * 3600), level = w.a ? LAYERS.findIndex(l => Math.round(feels(w.a)) >= l[0]) : 3, soaked = w.wet || (!!w.h && w.h.mm >= .2), brolly = w.wet && !w.cold && !windy, shades = !!w.a && !w.wet && w.cloud < 50 && sunHeight(w.t) > 10, key = [level, soaked, windy, shades].join();
+  const el = $('you'), windy = w.windy || (S.gusty && w.t < nowS() + 6 * 3600), level = w.a ? LAYERS.findIndex(l => Math.round(feels(w.a)) >= l[0]) : 3, soaked = w.wet || (!!w.h && wets(w.h)), brolly = w.wet && !w.cold && !windy, shades = !!w.a && !w.wet && w.cloud < 50 && sunHeight(w.t) > 10, key = [level, soaked, windy, shades].join();
   el.setAttribute('viewBox', `0 0 ${W} ${H}`); S.you = { x: x + 10, y: y - 112, brolly };
   if (el.dataset.key !== key) {
     el.dataset.key = key;
@@ -781,7 +782,7 @@ function wear(r) {
   const now = nowS(), six = [0, 1, 2, 3, 4, 5, 6].map(i => airAt(now + i * 3600)).filter(a => a && Number.isFinite(a.temp + a.rh));
   $('wearRow').hidden = six.length < 7; if (six.length < 7) return;
   const f = six.map(feels), lo = Math.min(...f), hi = Math.max(...f), soon = (S.hours || []).filter(h => h.t > now && h.t < now + 7 * 3600);
-  const wet = (r && (r.wet || (r.next && r.next.chance >= .35))) || soon.some(h => h.mm >= .2 || (h.mm >= .1 && h.chance >= 50)), snowy = soon.some(h => h.snow > .05);
+  const wet = (r && (r.wet || (r.next && r.next.chance >= .35))) || soon.some(wets), snowy = soon.some(h => h.snow > .05);
   const windy = S.gusty = six.some(a => a.v > 35 || a.gust > 50), sun = Math.max(...six.map(a => a.cloud < 50 ? sunHeight(a.t) : -90)), a = deg(lo), b = deg(hi);
   const kit = [...LAYERS.find(l => Math.round(lo) >= l[0])[wet ? 2 : 1].split('|'), wet && (snowy || soon.reduce((n, h) => n + h.mm, 0) >= 3) && 'boots:Waterproof boots', wet && !snowy && !windy && 'brolly:Umbrella', sun > 10 && 'shades:Sunglasses'].filter(Boolean).map(k => k.split(':'));
   $('kit').innerHTML = kit.map(([i, n]) => `<li>${icon(i)}${n}</li>`).join('');
@@ -821,7 +822,7 @@ function show() {
     else if (r.next) say('Probably staying dry', `Small chance of a ${shower} around ${about(r.next.start.t)}. The radar can see ahead to about ${about(far)}.`);
     else say(`No ${Rain.toLowerCase()} heading your way`, `Nothing on radar looks set to reach you before ${about(far)}.`);
     const n = r.next;
-    $('nextPic').innerHTML = icon(n ? cold ? 'snow' : n.mm < .5 ? 'drizzle' : n.mm < 4 ? 'rain' : 'pour' : r.wet && !r.end ? cold ? 'snow' : 'rain' : 'brolly');
+    $('nextPic').innerHTML = icon(n ? cold ? 'snow' : n.mm < .5 ? 'drizzle' : n.mm < 4 ? 'rain' : 'pour' : r.wet && !r.end ? cold ? 'snow' : 'rain' : r.wet ? 'cloud' : weatherAt(now).pic);
     if (n) {
       const len = Math.max(5, Math.round((n.end.t - n.start.t) / 300) * 5);
       put('next', `${n.chance >= .6 ? 'Next shower' : n.chance >= .35 ? 'Possible shower' : 'Small chance of a shower'} around ${about(n.start.t)}`, `${Cap(strength(n.mm, cold))}, ${Math.max(10, Math.round(n.chance * 10) * 10)}% chance${n.open ? '' : `, about ${len} minutes`}. ${feel(n.mm, cold)}`);
@@ -839,7 +840,7 @@ function show() {
   $('spellRow').hidden = !sp;
   if (sp) {
     days();
-    if (sp.dry) put('spell', 'No rain in the next day', '');
+    if (sp.dry || (radar && !r.wet && !(r.next && r.next.chance >= .35) && sp.sure && sp.end - now < 3600)) put('spell', 'No rain in the next day', '');
     else if (sp.sure) put('spell', `Rainy spell ends ${dayTime(sp.end).replace(/^To/, 'to')}`, `Then at least 24 dry hours. ${Cap(depth(S.hours.reduce((n, h) => n + (h.t > now && h.t <= sp.end ? h.mm : 0), 0)))}${cold || sp.nextCold ? ' of water' : ''} until then.`);
     else put('spell', 'Rain on and off for 5 days or more', '');
   }
