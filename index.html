@@ -61,7 +61,9 @@ h1{margin:12px 0 6px;font-size:clamp(30px,8.8vw,46px);line-height:1.06;font-weig
 
 .graph{position:relative;height:112px;margin-top:14px;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:ew-resize;border-bottom:2px solid var(--line)}
 .graph svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.graph p{position:absolute;inset:0;margin:0;display:grid;place-items:center;color:var(--soft);font-weight:600;pointer-events:none}
+.graph p{position:absolute;inset:0;margin:0 0 0 12px;display:grid;place-items:center;text-align:center;line-height:1.2;color:var(--soft);font-weight:600;pointer-events:none}
+#blind{position:absolute;inset:0 0 0 auto;display:grid;place-items:center;overflow:hidden;font-size:14px;line-height:1.25;text-align:center;color:var(--soft);background:repeating-linear-gradient(135deg,var(--line) 0 2px,transparent 2px 9px)}
+#blind b{padding:2px 6px;border-radius:8px;background:var(--card);font-weight:600}
 #half{position:absolute;right:0;bottom:calc(50% + 1px);font-size:13px;color:var(--soft)}
 #peek{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
 #peek:focus-visible~#mark i{outline:3px solid var(--you);outline-offset:2px}
@@ -168,7 +170,7 @@ summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:p
     <h2 id="cap">Chance of rain, next 2 hours</h2>
     <div class="key" id="key"><span>Light</span><i></i><span>Heavy</span></div>
     <div style="height:14px"></div>
-    <div class="graph" id="graph"><svg id="curve" viewBox="0 0 120 100" preserveAspectRatio="none" aria-hidden="true"></svg><span id="half">50%</span><p id="flat" hidden></p>
+    <div class="graph" id="graph"><svg id="curve" viewBox="0 0 120 100" preserveAspectRatio="none" aria-hidden="true"></svg><span id="half">50%</span><span id="blind" hidden></span><p id="flat" hidden></p>
       <input id="peek" type="range" min="0" max="120" step="2" value="0" aria-label="Look ahead, minutes from now"><div id="mark"><i></i><b></b></div></div>
     <div class="ticks" id="ticks"></div>
     <div id="nextRow"><span id="nextPic"></span><p class="fact" id="next"></p></div>
@@ -685,11 +687,12 @@ function bars(list) {
   $('curve').innerHTML = `<defs><linearGradient id="hue">${p.filter((_, i) => i % 5 === 0).map((q, i) => `<stop offset="${(i / 12).toFixed(3)}" stop-color="${HUE(q.mm)}"/>`).join('')}</linearGradient></defs>${calm ? '' : '<path d="M0 50H120" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"/>'}<path d="${line}V100H0z" fill="url(#hue)"/>`;
   $('key').hidden = top < .15; $('half').hidden = calm; $('flat').hidden = !calm; $('flat').textContent = `No ${S.cold ? 'snow' : 'rain'} in sight`; S.scale = list[0].t;
   $('ticks').replaceChildren(...[0, 30, 60, 90, 120].map(m => { const e = document.createElement('span'); e.textContent = m ? clock(list[0].t + m * 60) : 'Now'; return e; }));
+  const gap = (120 - seen) / 1.2, b = $('blind'); b.hidden = gap < 3; b.style.width = $('flat').style.right = $('half').style.right = Math.max(0, gap) + '%'; b.innerHTML = gap > 27 ? '<b>Too far ahead for radar</b>' : '';
   mark();
 }
 function mark() {
   if (!S.list) return;
-  const m = S.peek ? (S.peek - S.list[0].t) / 60 : 0, off = m < -1 || m > 121, q = S.list[Math.round(lim(m, 0, S.list.length - 1))], e = $('mark'), text = `${S.peek ? clock(S.peek) : 'Now'}: ${Math.round(q.c * 20) * 5}% chance`;
+  const m = S.peek ? (S.peek - S.list[0].t) / 60 : 0, off = m < -1 || m > 121, q = S.list[Math.round(lim(m, 0, S.list.length - 1))], e = $('mark'), text = `${S.peek ? clock(S.peek) : 'Now'}: ${m > S.list.length - 1 ? 'hourly forecast' : Math.round(q.c * 20) * 5 + '% chance'}`;
   e.hidden = off; if (off) return;
   e.style.left = lim(m / 120) * 100 + '%'; e.style.setProperty('--shift', m < 24 ? '-10px' : m > 96 ? 'calc(-100% + 12px)' : '-50%'); e.lastChild.textContent = text;
   $('peek').value = Math.round(m); $('peek').setAttribute('aria-valuetext', text);
